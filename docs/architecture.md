@@ -38,8 +38,8 @@ flowchart TB
     Artifact --> PG
     Governance --> PG
     Audit --> PG
-    Context --> Objects[(对象存储)]
-    Artifact --> Objects
+    Context -.规划中.-> Objects["对象存储（规划中，未实现）"]
+    Artifact -.规划中.-> Objects
     MCP --> Tools[Git / DB / CI / 文档 / 内部系统]
 ```
 
@@ -61,9 +61,9 @@ Go 模块通过明确的领域服务接口交互，Adapter 和 Git Provider 在�
 
 ## 存储与部署
 
-- PostgreSQL 保存业务状态、授权、审批、审计索引和 Outbox/Inbox。业务状态变更与事件写入使用同一事务。
+- PostgreSQL 保存业务状态、授权、审批、审计索引和 Outbox/Inbox。业务状态变更与事件写入使用同一事务；提交后通过 `NOTIFY` 向 Worker 与 API SSE 发送轻量唤醒提示，原有定时器保留作兜底（见 [ADR 0010](adr/0010-event-wakeup-hints.md)）。
 - NATS JetStream 负责持久投递，消费者按至少一次交付设计。Agent 不直接连接内部消息总线。
-- S3 兼容存储保存 Context 内容与大成果；数据库保留对象引用、内容摘要与访问控制。
+- 对象存储（S3 兼容）为规划中能力、当前未实现；现阶段仅在 PostgreSQL 内保存文本正文（上限 256 KiB）与 Git 引用，并保留内容摘要与访问控制。
 - 企业人类身份通过 OIDC 接入；Adapter 使用 ACCP 签发的短期 Session 授权，不能共享人类登录令牌。
 - OpenTelemetry 关联 HTTP、事件消费与工具调用。生产密钥由企业 Secret Manager 注入，不写入协议示例。
 
