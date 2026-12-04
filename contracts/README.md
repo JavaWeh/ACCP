@@ -11,7 +11,7 @@
 - [M1 Schema](schemas/m1.schema.json)：人类/项目查询、角色变更与不可变内容上传。
 - [Management Schema](schemas/management.schema.json)：产品化 D01 的项目、企业成员、仓库登记与企业管理审计。
 - [Event Schema](schemas/event.schema.json)：CloudEvents 信封与十类领域事件。
-- [Adapter Schema](schemas/adapter.schema.json)：manifest 与协议能力协商。
+- [Adapter Schema](schemas/adapter.schema.json)：manifest 与 `0.2` 协议能力协商（`mcp_uri` 为可选，与 M2 Schema 和服务端握手实现一致）。
 - [示例清单](examples/manifest.json)：每个正例与预期失败反例的 Schema 引用。
 
 Schema 的 `$id` 和 OpenAPI server 使用 `accp.example` 保留域名，仅为文档标识，不存在可调用的部署服务。示例 ID、用户、URI 和摘要均为虚构，客户端名称 A/B 表示异构接入模式。

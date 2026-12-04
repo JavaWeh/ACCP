@@ -152,6 +152,7 @@ export function TaskComments({
   const [sending, setSending] = useState(false);
   const [sendError, setSendError] = useState<unknown>();
   const [posted, setPosted] = useState(false);
+  const [scrollSeq, setScrollSeq] = useState(0);
   const [mention, setMention] = useState<{ start: number; query: string }>();
   const endRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
@@ -161,10 +162,13 @@ export function TaskComments({
   const canComment = !archived && !!member?.active;
 
   function scrollToEnd() {
-    requestAnimationFrame(() =>
-      endRef.current?.scrollIntoView({ block: "end" }),
-    );
+    setScrollSeq((n) => n + 1);
   }
+
+  useEffect(() => {
+    if (scrollSeq === 0) return;
+    endRef.current?.scrollIntoView({ block: "end" });
+  }, [scrollSeq]);
 
   useEffect(() => {
     let live = true;

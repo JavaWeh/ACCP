@@ -18,3 +18,7 @@ ADR 描述设计选择与代价；“接受”表示设计基线已选定，不�
 - [0007：常驻 Bridge 的有界自动续租](0007-bridge-lease-renewal.md)。
 
 - [0008：企业持续管理、API 身份与单机生产基线](0008-product-foundation.md)。
+
+- [0009：维护门禁与可验证恢复](0009-recovery-and-maintenance.md)。
+
+- [0010：PostgreSQL NOTIFY 仅作事件唤醒提示](0010-event-wakeup-hints.md)。

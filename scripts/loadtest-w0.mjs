@@ -15,6 +15,14 @@ const { values } = parseArgs({
     'metrics-url': { type: 'string', default: '' },
     'output-dir': { type: 'string', default: '.accp-local/m3-loadtest' },
     project: { type: 'string', default: 'project_demo' },
+    // tail (default): advance the event cursor to the feed head before the
+    // triggering write, as a resuming client (Last-Event-ID) would. legacy:
+    // the pre-M9 method that pages from cursor='' through the whole retained
+    // feed; kept only to attribute before/after deltas honestly.
+    'event-method': { type: 'string', default: 'tail' },
+    // Rotate every credential in --credentials across the human worker loops
+    // instead of a single Bob token (distinct-user W0 load, WP-5).
+    'rotate-humans': { type: 'boolean', default: false },
   },
 });
 
@@ -36,6 +44,9 @@ const durationSec = Math.max(15, Math.min(1800, Number.parseInt(values['duration
 const concurrency = Math.max(1, Math.min(100, Number.parseInt(values.concurrency, 10) || 8));
 const seedAgentSessionsTarget = Math.max(0, Math.min(500, Number.parseInt(values['seed-agent-sessions'], 10) || 0));
 const eventSamples = Math.max(0, Math.min(30, Number.parseInt(values['event-samples'], 10) || 5));
+const eventMethod = values['event-method'];
+if (!['tail', 'legacy'].includes(eventMethod)) throw new Error('--event-method must be tail or legacy');
+const eventPollMs = eventMethod === 'tail' ? 50 : 100;
 const outputDir = resolve(values['output-dir']);
 mkdirSync(outputDir, { recursive: true, mode: 0o700 });
 
@@ -44,6 +55,10 @@ const W0_SCALE = { human_concurrency: 50, agent_sessions: 200 };
 const credentials = JSON.parse(readFileSync(resolve(values.credentials), 'utf8'));
 const human = credentials.find((entry) => entry.user_id === 'user_bob')?.token;
 if (!human) throw new Error('A bootstrapped Bob development credential is required.');
+const humanTokens = values['rotate-humans']
+  ? credentials.map((entry) => entry.token).filter((token) => typeof token === 'string' && token)
+  : [human];
+if (!humanTokens.length) throw new Error('No human credentials available for rotation.');
 const project = values.project;
 const baseRevision = execFileSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8' }).trim();
 const manifest = {
@@ -257,21 +272,38 @@ async function eventVisibilityOnce() {
   const artifact = await api(token, 'POST', `/task-runs/${run.id}/artifacts`, {
     kind: 'TEST_REPORT', uri: evidence.uri, content_digest: evidence.content_digest, media_type: evidence.media_type,
   }, { version: active.version, fence: active.fencing_token, status: 201, kind: 'write' });
+  const eventsPage = (cursor) => api(token, 'GET', `/events?project_id=${project}&limit=100${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ''}`, undefined, { kind: 'read' });
+  let cursor = '';
+  let tailPages = 0;
+  if (eventMethod === 'tail') {
+    // Reach the feed head first (not timed): a resuming client never re-reads
+    // the retained history, so the sample must not include that scan.
+    for (;;) {
+      const page = await eventsPage(cursor);
+      cursor = page.next_cursor;
+      tailPages += 1;
+      if (page.items.length === 0 || tailPages >= 1000) break;
+    }
+  }
   const reportStarted = performance.now();
   await api(token, 'POST', `/task-runs/${run.id}/reports`, {
     kind: 'COMPLETION_CANDIDATE', artifact_ids: [artifact.id],
     acceptance_report: 'W0 loadtest; not AI-client compatibility.',
   }, { version: active.version, fence: active.fencing_token, kind: 'write' });
-  let cursor = '';
   let found = false;
-  for (let attempt = 0; attempt < 40; attempt++) {
-    const events = await api(token, 'GET', `/events?project_id=${project}&limit=100${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ''}`, undefined, { kind: 'read' });
+  let pagesScanned = 0;
+  const deadline = reportStarted + 10000;
+  while (performance.now() < deadline) {
+    const events = await eventsPage(cursor);
+    pagesScanned += 1;
     cursor = events.next_cursor;
     if (events.items.some((event) => event.type === 'io.accp.REVIEW_REQUIRED.v1' && event.data.task_id === task.id)) {
       found = true;
       break;
     }
-    await new Promise((r) => setTimeout(r, 100));
+    // A full page means more is already queued behind it; read on immediately.
+    // Legacy keeps its original fixed sleep per page so before/after stay comparable.
+    if (eventMethod === 'legacy' || events.items.length < 100) await new Promise((r) => setTimeout(r, eventPollMs));
   }
   const visibilityMs = performance.now() - reportStarted;
   samples.event.push(visibilityMs);
@@ -280,15 +312,19 @@ async function eventVisibilityOnce() {
     const current = await api(human, 'GET', `/agent-sessions/${grant.session.id}`, undefined, { kind: 'read' });
     await api(human, 'POST', `/agent-sessions/${grant.session.id}/revoke`, { reason: 'loadtest sample done' }, { version: current.version, kind: 'write' });
   } catch { /* best-effort cleanup */ }
-  return { task_id: task.id, visibility_ms: visibilityMs, wall_ms: performance.now() - started };
+  return {
+    task_id: task.id, visibility_ms: visibilityMs, wall_ms: performance.now() - started,
+    tail_pages: tailPages, pages_scanned: pagesScanned,
+  };
 }
 
-async function workerLoop(stopAt) {
+async function workerLoop(stopAt, index) {
+  const actor = humanTokens[index % humanTokens.length];
   while (performance.now() < stopAt) {
-    await api(human, 'GET', '/me', undefined, { kind: 'read' });
-    await api(human, 'GET', '/projects', undefined, { kind: 'read' });
-    await api(human, 'GET', `/projects/${project}/tasks?limit=20`, undefined, { kind: 'read' });
-    await api(human, 'POST', `/projects/${project}/contents`, {
+    await api(actor, 'GET', '/me', undefined, { kind: 'read' });
+    await api(actor, 'GET', '/projects', undefined, { kind: 'read' });
+    await api(actor, 'GET', `/projects/${project}/tasks?limit=20`, undefined, { kind: 'read' });
+    await api(actor, 'POST', `/projects/${project}/contents`, {
       content: `W0 loadtest write ${randomUUID()}`, media_type: 'text/plain',
     }, { status: 201, kind: 'write' });
   }
@@ -305,7 +341,7 @@ const seedSeconds = (performance.now() - seedStarted) / 1000;
 console.error(`Seeded ${seeded.length}/${seedAgentSessionsTarget} in ${seedSeconds.toFixed(1)}s (${seedErrors.length} errors)`);
 
 const stopAt = performance.now() + durationSec * 1000;
-const workers = Array.from({ length: concurrency }, () => workerLoop(stopAt));
+const workers = Array.from({ length: concurrency }, (_, index) => workerLoop(stopAt, index));
 const keepAlive = keepAliveSeeded(seeded, stopAt);
 const metricsTimer = setInterval(() => { sampleMetrics().catch(() => {}); }, 5000);
 
@@ -345,7 +381,9 @@ const bottlenecks = [];
 if (rows.some((r) => r.met === false)) {
   if (writeP95 != null && writeP95 >= W0.write_p95_ms) bottlenecks.push('writes: likely query/transaction path or pool saturation under concurrency');
   if (readP95 != null && readP95 >= W0.read_p95_ms) bottlenecks.push('reads: request queuing or shared pool contention');
-  if (eventP95 != null && eventP95 >= W0.event_visibility_p95_ms) bottlenecks.push('events: global advisory-lock event delivery loop (worker) is the primary suspect');
+  if (eventP95 != null && eventP95 >= W0.event_visibility_p95_ms) bottlenecks.push(eventMethod === 'legacy'
+    ? 'events: legacy method scans the retained feed from cursor=\'\'; re-run with --event-method tail before attributing to the worker'
+    : 'events: relay/consume pipeline latency (worker wake-up, per-row transactions) or SSE/poll cadence');
   if (poolMaxObserved.length && poolAcquiredPeak.length && Math.max(...poolAcquiredPeak) >= Math.max(...poolMaxObserved)) {
     bottlenecks.push('pool: acquired connections reached MaxConns; consider ACCP_DATABASE_MAX_CONNS retune after retest');
   }
@@ -365,13 +403,26 @@ const scale = {
     human_concurrency: concurrency - W0_SCALE.human_concurrency,
     agent_sessions: seeded.length - W0_SCALE.agent_sessions,
   },
-  honesty: 'human_concurrency uses a single Bob bootstrap credential as synthetic concurrent API load — not 50 distinct users. Agent sessions are real ACTIVE grants kept alive via events poll during the window, then revoked.',
+  distinct_human_tokens: humanTokens.length,
+  honesty: humanTokens.length > 1
+    ? `human_concurrency rotates ${humanTokens.length} distinct development credentials across worker loops. Agent sessions are real ACTIVE grants kept alive via events poll during the window, then revoked.`
+    : 'human_concurrency uses a single Bob bootstrap credential as synthetic concurrent API load — not 50 distinct users. Agent sessions are real ACTIVE grants kept alive via events poll during the window, then revoked.',
+};
+const measurement = {
+  event_method: eventMethod,
+  event_poll_interval_ms: eventPollMs,
+  note: eventMethod === 'tail'
+    ? 'M9 method: cursor advanced to the feed head before the triggering report; timer covers report POST through first page containing REVIEW_REQUIRED.'
+    : 'Legacy method: pages from cursor=\'\' through the retained feed after the report; inflates with feed size.',
 };
 
 const scopeParts = [
   `Scale achieved: human_concurrency=${concurrency} (W0 target ${W0_SCALE.human_concurrency}, delta ${concurrency - W0_SCALE.human_concurrency})`,
   `seeded_agent_sessions=${seeded.length} (W0 target ${W0_SCALE.agent_sessions}, delta ${seeded.length - W0_SCALE.agent_sessions})`,
-  'Synthetic loopback mix; single Bob token approximates concurrent human API load (not 50 distinct identities)',
+  humanTokens.length > 1
+    ? `Synthetic loopback mix; ${humanTokens.length} distinct development identities rotate across human worker loops`
+    : 'Synthetic loopback mix; single Bob token approximates concurrent human API load (not 50 distinct identities)',
+  `event method ${eventMethod}`,
 ];
 
 const report = {
@@ -386,6 +437,7 @@ const report = {
   seed_agent_sessions: seedAgentSessionsTarget,
   event_samples: eventSamples,
   scale,
+  measurement,
   totals: {
     requests: totalRequests,
     status_5xx: status5xx,
@@ -425,6 +477,7 @@ const mdLines = [
   `- Duration: ${durationSec}s · concurrency ${concurrency} · seeded agent sessions ${seeded.length}/${seedAgentSessionsTarget} · event samples ${eventSamples}`,
   `- Scale vs W0: humans ${concurrency}/${W0_SCALE.human_concurrency} (delta ${concurrency - W0_SCALE.human_concurrency}); agents ${seeded.length}/${W0_SCALE.agent_sessions} (delta ${seeded.length - W0_SCALE.agent_sessions})`,
   `- Wall clock: ${wallSec.toFixed(1)}s (seed ${seedSeconds.toFixed(1)}s)`,
+  `- Event method: \`${eventMethod}\` (poll ${eventPollMs} ms); distinct human tokens: ${humanTokens.length}`,
   `- Result: **${report.result}**`,
   `- JSON evidence: \`${jsonPath.replace(/\\/g, '/')}\``,
   '',

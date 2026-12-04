@@ -177,8 +177,15 @@ func (s *Server) streamEvents(w http.ResponseWriter, r *http.Request, op operati
 	w.Header().Set("X-Accel-Buffering", "no")
 	deadline := time.NewTimer(20 * time.Second)
 	defer deadline.Stop()
-	ticker := time.NewTicker(2 * time.Second)
+	// The ticker is the fallback cadence; a committed event_feed row for this
+	// project wakes the stream sooner (ADR 0010). The wake is only a hint: the
+	// next page is still read through execute, which re-authenticates.
+	ticker := time.NewTicker(streamPollInterval)
 	defer ticker.Stop()
+	wake, unsubscribe := s.feed.subscribe(r.URL.Query().Get("project_id"))
+	defer unsubscribe()
+	pageLimit := streamPageLimit(r)
+	last := time.Now()
 	for {
 		body := result.body.(map[string]any)
 		cursor := textValue(body, "next_cursor")
@@ -188,13 +195,30 @@ func (s *Server) streamEvents(w http.ResponseWriter, r *http.Request, op operati
 			return
 		}
 		flusher.Flush()
-		select {
-		case <-r.Context().Done():
-			return
-		case <-deadline.C:
-			return
-		case <-ticker.C:
+		// A full page means more events are already waiting: read on without
+		// waiting for a wake-up or tick.
+		if items, _ := body["items"].([]Object); len(items) < pageLimit {
+			select {
+			case <-r.Context().Done():
+				return
+			case <-deadline.C:
+				return
+			case <-ticker.C:
+			case <-wake:
+			}
 		}
+		// Bound the per-stream query rate so a burst of hints cannot turn 200
+		// open streams into a query storm.
+		if gap := streamMinGap - time.Since(last); gap > 0 {
+			select {
+			case <-r.Context().Done():
+				return
+			case <-deadline.C:
+				return
+			case <-time.After(gap):
+			}
+		}
+		last = time.Now()
 		clone := r.Clone(r.Context())
 		query := clone.URL.Query()
 		query.Set("cursor", cursor)
@@ -207,6 +231,21 @@ func (s *Server) streamEvents(w http.ResponseWriter, r *http.Request, op operati
 		}
 	}
 }
+
+const (
+	streamPollInterval = 2 * time.Second
+	streamMinGap       = 100 * time.Millisecond
+)
+
+// streamPageLimit mirrors listEvents' limit parsing; an invalid value is
+// rejected by listEvents before streaming starts, so the default is safe here.
+func streamPageLimit(r *http.Request) int {
+	if n, err := strconv.Atoi(r.URL.Query().Get("limit")); err == nil && n >= 1 && n <= 100 {
+		return n
+	}
+	return 50
+}
+
 func replayEvent(q *request) (reply, error) {
 	id := q.http.PathValue("event")
 	tag, err := q.tx.Exec(q.http.Context(), `UPDATE outbox_events SET delivered_at=NULL,replay_version=replay_version+1,attempts=0,next_attempt_at=now(),last_error_code=NULL WHERE id=$1 AND project_id=$2`, id, q.project)

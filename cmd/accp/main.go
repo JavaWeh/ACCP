@@ -109,6 +109,8 @@ func run() error {
 	metrics := observability.New(pool)
 	server := &http.Server{Addr: cfg.ListenAddress, Handler: metrics.Middleware(handler), ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 15 * time.Second, WriteTimeout: 30 * time.Second, IdleTimeout: 60 * time.Second, MaxHeaderBytes: 32768}
 	stopped := make(chan error, 1)
+	// Committed event_feed rows wake SSE streams; the poll timer stays the fallback.
+	go handler.RunFeedWakeup(ctx)
 	if address := os.Getenv("ACCP_METRICS_ADDR"); address != "" {
 		internal := &http.Server{Addr: address, Handler: metrics, ReadHeaderTimeout: 3 * time.Second, WriteTimeout: 5 * time.Second, IdleTimeout: 30 * time.Second}
 		defer internal.Close()

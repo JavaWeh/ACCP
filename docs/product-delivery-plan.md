@@ -19,7 +19,7 @@
 | D05 运维可观测 | 内部指标、告警、运维 API 和 Web 页面已实现 | 项目 ADMIN/跨项目测试、Web 构建通过 | 数据库、NATS、Worker 故障告警触发和恢复解除均通过 |
 | D07–D08 | D07 任务编辑、移交、归档及 D08 控制台查询与运维入口已实现 | D08 构建与回归有记录；D07 回归见 [D07–D09 实施说明](d07-d09.md) | 目标企业环境的多人操作及容量验收待执行 |
 | D09 | 已登记 GitHub 文本来源、固定 Commit 导入候选、内容对照和影响提示已实现 | 来源边界及领域集成回归见 [D07–D09 实施说明](d07-d09.md) | 真实 Git 仓库、目标身份环境与 MCP 下游联合验收待执行 |
-| D06、D10 | D06 待实施；D10 发布流水线（tag→升级说明门禁→GHCR digest + Bridge + 正式 Release）已落地代码，首个 RC 冒烟（US-9）待执行 | D10 本地门禁/打包可验；D06 待执行 | D10 首 tag 发行与 US-9 冒烟待执行 |
+| D06、D10 | D06 已完成事件唤醒（`012_event_wakeup.sql`、Worker + SSE NOTIFY 提示，[ADR 0010](adr/0010-event-wakeup-hints.md)）与压测口径修正（`--event-method tail`）；D10 已随 v1.0.0–v1.2.0 落地发布流水线 | NOTIFY 唤醒与断线兜底集成测试通过；Windows Docker Desktop 50 用户压测记录为 FAIL（见 [w0-2026-12-04-50users.md](loadtest/w0-2026-12-04-50users.md)） | D06 50 用户 W0 压测待在 Linux 单机 Compose 环境复测关闭（WP-5） |
 
 以上是实施中的状态，不能作为候选版本通过或正式生产放行依据。
 

@@ -1,5 +1,5 @@
 {
-  "protocol_version": "0.1",
+  "protocol_version": "0.2",
   "accepted_capabilities": {
     "claim": true,
     "context_read": true,
@@ -12,6 +12,5 @@
     ],
     "auto_start": false
   },
-  "api_base_uri": "https://accp.example/api/v1",
-  "mcp_uri": "https://accp.example/mcp"
+  "api_base_uri": "https://accp.example/api/v1"
 }

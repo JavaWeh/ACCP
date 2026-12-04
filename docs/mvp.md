@@ -16,7 +16,7 @@
 | OIDC/JWKS 验证与预置人类映射 | M1 已实现；真实 IdP 待部署联调 |
 | 成功 Agent 写入的 Session/Owner/Run/快照审计 | M2 已实现 |
 | 运行时审批、已识别主体拒绝审计和完整审核链 | M3 已实现 |
-| 性能、生产恢复和真实客户端端到端结果 | 单人双客户端样例已验收；性能和生产恢复待试点 |
+| 性能、生产恢复和真实客户端端到端结果 | 单人双客户端样例已验收；W0 备份恢复已关闭（见 [restore-drill-w0-2026-10-28.md](restore-drill-w0-2026-10-28.md)）；事件唤醒（[ADR 0010](adr/0010-event-wakeup-hints.md)）已实现并通过集成测试，50 用户 W0 压测待在 Linux 单机 Compose 复测（Windows Docker Desktop 复测记录为 FAIL，见 [w0-2026-12-04-50users.md](loadtest/w0-2026-12-04-50users.md)） |
 
 M2 升级与验收见 [M2 异构执行](m2-execution.md)。启动命令和 M1 验证范围见 [M1 控制面](m1-control-plane.md)。[M3/M4 平台](m3-m4-platform.md) 提供浏览器验收路径。Node.js 用于文档校验、配置生成及 React 构建；业务后端使用 Go。
 
@@ -31,7 +31,7 @@ Claude Desktop 1.13576.1（Code / Claude Code 2.1.177）与 Codex CLI 0.153.4 �
 | 接入模式 | 基线声明 | 实际兼容性 |
 | --- | --- | --- |
 | Local Bridge + MCP 客户端 | 人类启动，工具领取与报告，协作取消 | 两个指定版本已完成样例，保留时序限制；不推及全部能力 |
-| CLI Adapter | 进程参数化接入，协议 I/O 转换，显式能力 | 一次性 `accp-bridge call` 样例已验收（握手 + 只读工具，版本/流程限定）；见 [CLI Adapter 指南](cli-adapter.md) |
+| CLI Adapter | 进程参数化接入，协议 I/O 转换，显式能力 | 一次性 `accp-bridge call` 样例已验收（握手 + 只读工具，版本/流程限定）；托管执行 `accp-bridge exec`（自动续租 + 候选成果/失败上报）已实现并通过模拟服务端测试；见 [CLI Adapter 指南](cli-adapter.md) |
 | 自动启动、强制终止进程 | 可选能力，不作为所有客户端前提 | 待逐客户端验证 |
 | 集中隔离 Runner | 后续阶段 | MVP 不提供 |
 

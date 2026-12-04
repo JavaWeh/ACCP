@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"time"
 
+	"github.com/JavaWeh/ACCP/internal/pgnotify"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/nats-io/nats.go"
@@ -22,6 +23,10 @@ type Worker struct {
 	consumer            jetstream.Consumer
 	validate            func(any) error
 	subject, consumerID string
+	// interval is the fallback poll cadence; wake (fed by LISTEN on committed
+	// outbox inserts) starts a pass sooner. See ADR 0010.
+	interval time.Duration
+	wake     pgnotify.Signal
 }
 
 func New(ctx context.Context, pool *pgxpool.Pool, url, token, namespace string, validate func(any) error) (*Worker, error) {
@@ -57,7 +62,7 @@ func New(ctx context.Context, pool *pgxpool.Pool, url, token, namespace string, 
 		nc.Close()
 		return nil, errors.New("NATS consumer configuration failed")
 	}
-	return &Worker{pool: pool, nc: nc, js: js, consumer: consumer, validate: validate, subject: subject, consumerID: namespace + "/event_feed"}, nil
+	return &Worker{pool: pool, nc: nc, js: js, consumer: consumer, validate: validate, subject: subject, consumerID: namespace + "/event_feed", interval: 250 * time.Millisecond, wake: pgnotify.NewSignal()}, nil
 }
 func (w *Worker) Close() { w.nc.Close() }
 
@@ -73,7 +78,11 @@ const (
 )
 
 func (w *Worker) Run(ctx context.Context) error {
-	ticker := time.NewTicker(250 * time.Millisecond)
+	// A committed outbox insert wakes the loop immediately instead of waiting
+	// for the next tick. The listener is a latency hint only: if it is down,
+	// the ticker still drives every pass and no delivery semantics change.
+	go pgnotify.Listen(ctx, w.pool.Config().ConnConfig, pgnotify.OutboxReady, func(string) { w.wake.Notify() })
+	ticker := time.NewTicker(w.interval)
 	lastHealth := time.Time{}
 	defer ticker.Stop()
 	for {
@@ -81,6 +90,7 @@ func (w *Worker) Run(ctx context.Context) error {
 		case <-ctx.Done():
 			return nil
 		case <-ticker.C:
+		case <-w.wake:
 		}
 		healthy := w.nc.IsConnected()
 		step, cancel := context.WithTimeout(ctx, 5*time.Second)

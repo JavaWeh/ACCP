@@ -48,7 +48,7 @@ Run 写接口同时要求 `X-Run-Fencing-Token`。服务器检查 Session、活�
 
 ## Adapter 握手与能力
 
-[Adapter Schema](../contracts/schemas/adapter.schema.json) 定义 manifest、握手请求与响应。Adapter 提供稳定 `adapter_id`、自身版本、支持的协议版本、客户端元数据及能力；控制面选择一个双方支持的版本和能力集合。无交集返回 `UNSUPPORTED_PROTOCOL`，不可尝试猜测兼容性。
+[Adapter Schema](../contracts/schemas/adapter.schema.json) 与 [M2 Schema](../contracts/schemas/m2.schema.json) 定义 manifest、握手请求与响应：当前服务端只协商协作协议 `0.2`，响应包含 `protocol_version`、`accepted_capabilities` 与 `api_base_uri`（`mcp_uri` 为可选扩展字段）。Adapter 提供稳定 `adapter_id`、自身版本、支持的协议版本、客户端元数据及能力；控制面选择一个双方支持的版本和能力集合。无交集返回 `422 PROTOCOL_UNSUPPORTED`，不可尝试猜测兼容性。
 
 必须支持领取任务、读取快照、成果上报、心跳和接收取消意图。通知至少支持轮询，SSE 可选；自动启动和真正终止客户端进程单独声明为可选能力。`cooperative` 取消仅表示能向执行者展示/传递停止意图，不承诺命令已停止。
 
