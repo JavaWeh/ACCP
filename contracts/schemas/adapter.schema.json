@@ -71,7 +71,7 @@
           "items": {
             "type": "string",
             "enum": [
-              "0.1"
+              "0.2"
             ]
           },
           "minItems": 1,
@@ -131,7 +131,7 @@
       "type": "object",
       "properties": {
         "protocol_version": {
-          "const": "0.1"
+          "const": "0.2"
         },
         "accepted_capabilities": {
           "$ref": "#/$defs/Capabilities"
@@ -148,8 +148,7 @@
       "required": [
         "protocol_version",
         "accepted_capabilities",
-        "api_base_uri",
-        "mcp_uri"
+        "api_base_uri"
       ],
       "additionalProperties": false
     }

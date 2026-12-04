@@ -2,7 +2,7 @@
   "adapter_id": "adapter_mcp_bridge",
   "adapter_version": "0.1.0",
   "protocol_versions": [
-    "0.1"
+    "0.2"
   ],
   "client": {
     "name": "Example Client A",

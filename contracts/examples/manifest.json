@@ -243,6 +243,14 @@
       }
     },
     {
+      "file": "invalid/adapter-version-01.json",
+      "schema": "https://accp.example/schemas/v0.1/adapter.schema.json#/$defs/Manifest",
+      "valid": false,
+      "expected_error": {
+        "keyword": "enum"
+      }
+    },
+    {
       "file": "invalid/adapter-no-poll.json",
       "schema": "https://accp.example/schemas/v0.1/adapter.schema.json#/$defs/Manifest",
       "valid": false,
