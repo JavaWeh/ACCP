@@ -1,23 +1,24 @@
 # CLI Adapter 接入指南（`accp-bridge`）
 
 面向需要让**非 MCP agent / 脚本 / 一次性进程**接入 ACCP 的集成者。本文记录
-已经存在、已验证的 `accp-bridge` 一次性 CLI 路径——不引入新的运行时代码。
+`accp-bridge` 的一次性 CLI 路径与托管执行（`exec`）路径。
 
 - 二进制来源：`cmd/accp-bridge/`（`go build ./cmd/accp-bridge/`）。
 - 契约：[`contracts/schemas/adapter.schema.json`](../contracts/schemas/adapter.schema.json)、
   [Adapter 握手与能力](protocol.md#adapter-握手与能力)。
 - 参考 manifest：[`examples/cli-adapter/manifest.json`](../examples/cli-adapter/manifest.json)。
 
-## 1. 两种接入模式（同一个二进制）
+## 1. 三种接入模式（同一个二进制）
 
-`accp-bridge` 用同一套 MCP 工具定义同时提供两种接入形态：
+`accp-bridge` 用同一套 MCP 工具定义与租约逻辑提供三种接入形态：
 
 | 模式 | 调用 | 用途 | 租约续期 |
 | --- | --- | --- | --- |
 | stdio / MCP | `accp-bridge` 或 `accp-bridge stdio` | 长连接 MCP 客户端（Claude Desktop、Codex CLI 等）；连接期自动续租 | **自动**（`NewWithAutoHeartbeat`，KeepAlive 20s，Run 工具空闲上限 30 分钟） |
 | 一次性 CLI | `accp-bridge call <TOOL> < input.json` | 脚本 / CI / 非 MCP agent 以进程参数化方式调用单个工具 | **无**——调用者必须自管心跳（见 §5） |
+| 托管执行 | `accp-bridge exec ... -- <cmd>` | 非 MCP CLI agent 持有 Run 执行一个子进程 | **自动**，子进程存活期间持续续租（见 §5.1） |
 
-两种模式**启动即握手**：读取 `ACCP_ADAPTER_MANIFEST` 指向的 JSON（≤64 KiB）→
+三种模式**启动即握手**：读取 `ACCP_ADAPTER_MANIFEST` 指向的 JSON（≤64 KiB）→
 `POST /api/v1/adapters/handshake`。握手失败进程直接退出，不会执行任何工具。
 
 ## 2. 前置条件
@@ -88,8 +89,45 @@ echo '{"id":"task_cafde1d3e90739e179fb3f8dac3c14e8"}' \
 - 一旦用 `call accp_claim` 领到 Run，调用者**必须自己每 30 秒** `call accp_heartbeat`
   （携带返回的 Run `id` / `version` / `fencing_token`），否则 90 秒后租约到期、Run 标 LOST。
 - 这一约束同样写在 `accp_claim` / `accp_heartbeat` 的工具描述里。租约丢失不可恢复。
-- 因此一次性 CLI 路径最适合**只读探活 / 短读取**；需要持有 Run 执行的 agent 应走 stdio，
-  或自行实现心跳调度器。
+- 因此一次性 CLI 路径最适合**只读探活 / 短读取**。需要持有 Run 执行的非 MCP 进程，
+  **推荐用 `accp-bridge exec`**（§5.1）：Bridge 负责领取、续租、证据上传与报告；
+  MCP 客户端走 stdio。只有确有需要时才自行实现心跳调度器。
+
+### 5.1 推荐：托管执行（`accp-bridge exec`）
+
+```sh
+accp-bridge exec --project <id> --base-revision <sha> [--task <id>] \
+  [--report-file <path>] [--grace 10s] -- <cmd> [args...]
+```
+
+流程（`internal/bridge/exec.go`）：
+
+1. 参数校验 → 握手（同 §1）→ `POST /task-runs/claim`（`project_id`、`base_revision`、可选 `task_id`）。
+2. 读取 Run 绑定的 Context 快照（`GET /context-snapshots/{context_snapshot_id}`），写入临时目录的
+   `snapshot.json`（结束后删除）。
+3. 启动子进程，追加环境变量 `ACCP_RUN_ID`、`ACCP_TASK_ID`、`ACCP_SNAPSHOT_FILE`；
+   stdin/stdout/stderr 直通。
+4. 子进程运行期间后台心跳（约每 20 秒，携带当前 `If-Match` 版本与 fencing token），
+   复用 stdio 模式的租约逻辑；子进程存活即视为 Run 在用，不受 30 分钟空闲上限约束。
+5. 子进程结束后按结果收尾（每个写步骤都使用独立的幂等键，传输不确定时以原请求重放）。
+
+| 情形 | Bridge 行为 | `exec` 退出码 |
+| --- | --- | --- |
+| 子进程退出码 0 | 上传合并 stdout/stderr 的**尾部**（≤256 KiB，超出时标注截断）为 `text/plain` 内容 → 登记 `DOCUMENT` Artifact → `COMPLETION_CANDIDATE`（`acceptance_report` 取 `--report-file` 内容，≤64 KiB；未提供时生成仅含命令名与退出码的摘要） | 0 |
+| 子进程退出码非 0 | `FAILURE`，`error_code=EXEC_EXIT_NONZERO`，message 含退出码 | 子进程退出码 |
+| 租约丢失 / 心跳被拒 / Run 被取消 | 停止子进程，**不**再报告 | 75 |
+| `accp-bridge` 自身收到 Ctrl-C / SIGTERM | 停止子进程；租约仍有效时报告 `FAILURE`，`error_code=EXEC_INTERRUPTED` | 130 |
+| 参数、握手、领取、快照或启动失败等 Bridge 错误 | 已领取 Run 时报告 `FAILURE`，`error_code=EXEC_SETUP_FAILED` | 1 |
+
+- **停止子进程**：Unix 先发 SIGINT，等待 `--grace`（默认 10s）后强制终止；**Windows 无法向其他进程
+  投递中断信号，直接强制终止**子进程。
+- **Session token 不传给子进程**（最小权限）：子进程环境中会移除 `ACCP_SESSION_TOKEN`，需要访问 ACCP 的
+  子进程只能通过 Bridge 写入的快照文件读取上下文。
+- 成功只会进入人工验收（`COMPLETION_CANDIDATE` → `IN_REVIEW`），Agent 永远不能直接置 DONE。
+- 子进程输出只作为 Artifact 证据保存，不进入报告正文或公共事件；摘要与失败消息只包含命令名
+  （不含参数和环境变量）。
+- 选用 `DOCUMENT` 而非 `TEST_REPORT`：契约没有 `LOG` 类型，而子进程输出不一定是测试结果，
+  标为 `TEST_REPORT` 可能误满足 `ARTIFACT_ACCEPTED(TEST_REPORT)` 依赖条件。
 
 ## 6. 失败态
 
@@ -101,20 +139,14 @@ echo '{"id":"task_cafde1d3e90739e179fb3f8dac3c14e8"}' \
 | `ACCP requires HTTPS or loopback HTTP` | `ACCP_URL` 非 loopback 却用了 http | 用 HTTPS |
 | `ACCP tool failed` + 退出码 1 | 工具返回 `IsError` | 读 stdout `CallToolResult` 内容定位 |
 
-## 7. 已知契约漂移（本切片只点名，不修）
+## 7. 契约一致性
 
-`contracts/schemas/adapter.schema.json` 与当前服务端实现存在两处不一致，F9 薄切片**不**
-顺带改契约（避免扩大爆炸半径），另立契约修订处理：
+`contracts/schemas/adapter.schema.json` 已与服务端实现和 `m2.schema.json` 对齐（此前 F9 记录的两处漂移已修正）：
 
-1. **`mcp_uri`**：schema 的 `HandshakeResponse` 把 `mcp_uri` 列为 required，但服务端
-   （`internal/controlplane/sessions.go` 的 `handshake`）只回 `protocol_version` /
-   `accepted_capabilities` / `api_base_uri`，不含 `mcp_uri`。
-2. **`protocol_versions` enum**：schema 的 `Manifest.protocol_versions` enum 仅 `"0.1"`，
-   而服务端协商 `"0.2"`，`contracts/examples/valid/m2-manifest.json` 与本文参考 manifest
-   均用 `"0.2"`。以服务端协商的 `0.2` 为准。
+1. **`mcp_uri`**：`HandshakeResponse` 中保留为可选属性、不再列入 `required`，与服务端只回 `protocol_version` / `accepted_capabilities` / `api_base_uri` 一致。
+2. **`protocol_versions` enum**：`Manifest.protocol_versions` 与 `HandshakeResponse.protocol_version` 均已对齐为 `"0.2"`；请求 `"0.1"` 在 schema 与服务端均被拒绝。
 
-因此参考 manifest 用 `"0.2"` 与运行时一致；它能通过握手，但**不**与 schema 当前的
-`0.1` enum 相符——这是上述 (2) 的已知漂移，不是样例错误。
+参考 manifest（[`examples/cli-adapter/manifest.json`](../examples/cli-adapter/manifest.json)）与服务端握手响应均由自动化测试校验，防止再次出现漂移。
 
 ## 8. 验收证据
 
