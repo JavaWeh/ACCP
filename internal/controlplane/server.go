@@ -33,6 +33,8 @@ type Server struct {
 	mux     *http.ServeMux
 	signer  *auth.SessionSigner
 	options Options
+	// feed wakes SSE streams on committed event_feed rows (ADR 0010).
+	feed *feedHub
 }
 type Options struct {
 	SessionKey   []byte
@@ -109,7 +111,7 @@ func New(pool *pgxpool.Pool, authenticator auth.Authenticator, options ...Option
 	if err != nil {
 		return nil, err
 	}
-	s := &Server{pool: pool, auth: authenticator, schemas: schemas, mux: http.NewServeMux()}
+	s := &Server{pool: pool, auth: authenticator, schemas: schemas, mux: http.NewServeMux(), feed: newFeedHub()}
 	if len(options) > 0 {
 		s.options = options[0]
 		s.signer, err = auth.NewSessionSigner(s.options.SessionKey)
