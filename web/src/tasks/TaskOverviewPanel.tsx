@@ -332,7 +332,9 @@ export function TaskOverviewPanel({
           )}
           {!["DONE", "CANCELED"].includes(task.status) && (
             <details>
-              <summary className="text-danger">{translate("取消任务")}</summary>
+              <summary className="text-rose-700">
+                {translate("取消任务")}
+              </summary>
               <Form
                 submit={translate("确认取消任务")}
                 action={async (data) => {

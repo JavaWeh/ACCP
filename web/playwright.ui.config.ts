@@ -15,6 +15,7 @@ export default defineConfig({
     "comments.spec.ts",
     "toolTimeline.spec.ts",
     "savedViews.spec.ts",
+    "interactions.spec.ts",
   ],
   timeout: 30000,
   workers: 1,

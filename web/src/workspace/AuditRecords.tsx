@@ -229,7 +229,6 @@ export function AuditRecords({
           <div className="relative ml-auto">
             <Button
               variant="primary"
-              aria-haspopup="menu"
               aria-expanded={menuOpen}
               aria-busy={exporting !== ""}
               isDisabled={exporting !== ""}
@@ -239,7 +238,8 @@ export function AuditRecords({
             </Button>
             {menuOpen && exporting === "" && (
               <div
-                role="menu"
+                role="group"
+                aria-label={translate("导出")}
                 className="absolute right-0 z-10 mt-1 grid gap-1 rounded-lg border bg-white p-1 shadow"
               >
                 <Button variant="ghost" onPress={() => runExport("jsonl")}>

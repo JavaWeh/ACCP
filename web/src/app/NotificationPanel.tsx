@@ -150,7 +150,7 @@ export function NotificationPanel({
                       </span>
                       <time
                         dateTime={item.occurred_at}
-                        className="shrink-0 text-xs text-slate-400"
+                        className="shrink-0 text-xs text-slate-500"
                       >
                         {relative(item.occurred_at)}
                       </time>
