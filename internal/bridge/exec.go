@@ -89,6 +89,8 @@ func runExec(ctx context.Context, c apiCaller, o ExecOptions) int {
 	}
 	if o.Stderr == nil {
 		o.Stderr = io.Discard
+	} else if o.Stderr != io.Discard {
+		o.Stderr = &syncWriter{w: o.Stderr}
 	}
 	if o.poll <= 0 {
 		o.poll = 500 * time.Millisecond
@@ -553,6 +555,17 @@ func sanitize(s string, limit int) (string, bool) {
 		s = s[1:]
 	}
 	return s, true
+}
+
+type syncWriter struct {
+	mu sync.Mutex
+	w  io.Writer
+}
+
+func (s *syncWriter) Write(p []byte) (int, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.w.Write(p)
 }
 
 // tailBuffer keeps the last max bytes of combined output with amortized O(1) writes.

@@ -61,6 +61,9 @@ func TestM1DataAndIdempotencySurviveM2Migration(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer admin.Close()
+	if _, err = admin.Exec(ctx, `DO $$ BEGIN PERFORM pg_advisory_xact_lock(1094927199); CREATE EXTENSION IF NOT EXISTS pg_trgm SCHEMA public; END $$`); err != nil {
+		t.Fatal(err)
+	}
 	schema := fmt.Sprintf("upgrade_%x", rand.Text()[:16])
 	quoted := pgx.Identifier{schema}.Sanitize()
 	if _, err = admin.Exec(ctx, `CREATE SCHEMA `+quoted); err != nil {
@@ -137,6 +140,9 @@ func TestM2AuditAndCredentialsSurviveM3Migration(t *testing.T) {
 		t.Fatal(e)
 	}
 	defer admin.Close()
+	if _, e = admin.Exec(ctx, `DO $$ BEGIN PERFORM pg_advisory_xact_lock(1094927199); CREATE EXTENSION IF NOT EXISTS pg_trgm SCHEMA public; END $$`); e != nil {
+		t.Fatal(e)
+	}
 	schema := fmt.Sprintf("upgrade_m3_%x", rand.Text()[:16])
 	quoted := pgx.Identifier{schema}.Sanitize()
 	if _, e = admin.Exec(ctx, `CREATE SCHEMA `+quoted); e != nil {
