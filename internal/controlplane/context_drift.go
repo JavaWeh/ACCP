@@ -6,12 +6,12 @@ package controlplane
 // has a newer published version without mutating the task or any Run snapshot.
 
 type driftEntry struct {
-	ContextID          string
-	ContextName        string
-	PinnedVersionID    string
-	PinnedRevision     string
-	LatestVersionID    string
-	LatestRevision     string
+	ContextID       string
+	ContextName     string
+	PinnedVersionID string
+	PinnedRevision  string
+	LatestVersionID string
+	LatestRevision  string
 }
 
 func buildContextDrift(taskID string, hasActiveRun bool, entries []driftEntry) Object {

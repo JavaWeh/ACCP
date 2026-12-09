@@ -30,14 +30,14 @@ var webhookEventKind = map[string]string{
 
 func (s *Server) webhookRoutes(routes map[string]operation) {
 	for path, op := range map[string]operation{
-		"GET /api/v1/projects/{id}/webhooks":                                 {table: "projects", role: "ADMIN", run: listWebhooks},
-		"POST /api/v1/projects/{id}/webhooks":                                {table: "projects", role: "ADMIN", schema: "ManagementCreateWebhook", run: createWebhook},
-		"POST /api/v1/projects/{id}/webhooks/{wid}/changes":                  {table: "projects", role: "ADMIN", conditional: true, schema: "ManagementWebhookChange", run: changeWebhook},
-		"POST /api/v1/projects/{id}/webhooks/{wid}/rotate-secret":            {table: "projects", role: "ADMIN", run: rotateWebhookSecret},
-		"POST /api/v1/projects/{id}/webhooks/{wid}/delete":                   {table: "projects", role: "ADMIN", run: deleteWebhook},
-		"GET /api/v1/projects/{id}/webhooks/{wid}/deliveries":                {table: "projects", role: "ADMIN", run: listWebhookDeliveries},
-		"POST /api/v1/projects/{id}/webhooks/{wid}/deliveries/{did}/replay":  {table: "projects", role: "ADMIN", schema: "M2Reason", run: replayWebhookDelivery},
-		"POST /api/v1/projects/{id}/webhooks/{wid}/test":                     {table: "projects", role: "ADMIN", run: testWebhook},
+		"GET /api/v1/projects/{id}/webhooks":                                {table: "projects", role: "ADMIN", run: listWebhooks},
+		"POST /api/v1/projects/{id}/webhooks":                               {table: "projects", role: "ADMIN", schema: "ManagementCreateWebhook", run: createWebhook},
+		"POST /api/v1/projects/{id}/webhooks/{wid}/changes":                 {table: "projects", role: "ADMIN", conditional: true, schema: "ManagementWebhookChange", run: changeWebhook},
+		"POST /api/v1/projects/{id}/webhooks/{wid}/rotate-secret":           {table: "projects", role: "ADMIN", run: rotateWebhookSecret},
+		"POST /api/v1/projects/{id}/webhooks/{wid}/delete":                  {table: "projects", role: "ADMIN", run: deleteWebhook},
+		"GET /api/v1/projects/{id}/webhooks/{wid}/deliveries":               {table: "projects", role: "ADMIN", run: listWebhookDeliveries},
+		"POST /api/v1/projects/{id}/webhooks/{wid}/deliveries/{did}/replay": {table: "projects", role: "ADMIN", schema: "M2Reason", run: replayWebhookDelivery},
+		"POST /api/v1/projects/{id}/webhooks/{wid}/test":                    {table: "projects", role: "ADMIN", run: testWebhook},
 	} {
 		routes[path] = op
 	}
