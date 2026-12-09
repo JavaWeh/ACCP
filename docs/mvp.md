@@ -12,10 +12,11 @@
 | TaskRun、执行快照、DAG、租约、人工重试 | M2 已实现 |
 | Go SDK / Bridge、MCP stdio、事件订阅与重放 | M2 已实现；单人双客户端样例已验收，见下方记录 |
 | React 前端、成果人工验收 | M3/M4 已实现 |
-| MCP Gateway、实际厂商客户端兼容性 | Gateway 已实现；指定版本客户端样例已验收，Gateway 真实下游另行联调 |
+| MCP Gateway、实际厂商客户端兼容性 | Gateway 已实现（`git.merge` 支持 GitHub 与 GitLab 独立写凭证）；指定版本客户端样例已验收，Gateway 真实下游另行联调 |
 | OIDC/JWKS 验证与预置人类映射 | M1 已实现；真实 IdP 待部署联调 |
 | 成功 Agent 写入的 Session/Owner/Run/快照审计 | M2 已实现 |
 | 运行时审批、已识别主体拒绝审计和完整审核链 | M3 已实现 |
+| M10 协作闭环、Webhook 运维、可观测性与非 WORM 清理 | M10（v1.4.0）已实现代码、契约与本地测试（[ADR 0011](adr/0011-m10-collaboration-retention.md)）；真实 GitLab/GitHub 凭据与 Linux 单机压测仍待目标环境验证 |
 | 性能、生产恢复和真实客户端端到端结果 | 单人双客户端样例已验收；W0 备份恢复已关闭（见 [restore-drill-w0-2026-10-28.md](restore-drill-w0-2026-10-28.md)）；事件唤醒（[ADR 0010](adr/0010-event-wakeup-hints.md)）已实现并通过集成测试，50 用户 W0 压测待在 Linux 单机 Compose 复测（Windows Docker Desktop 复测记录为 FAIL，见 [w0-2026-12-04-50users.md](loadtest/w0-2026-12-04-50users.md)） |
 
 M2 升级与验收见 [M2 异构执行](m2-execution.md)。启动命令和 M1 验证范围见 [M1 控制面](m1-control-plane.md)。[M3/M4 平台](m3-m4-platform.md) 提供浏览器验收路径。Node.js 用于文档校验、配置生成及 React 构建；业务后端使用 Go。
@@ -24,7 +25,7 @@ M2 升级与验收见 [M2 异构执行](m2-execution.md)。启动命令和 M1 �
 
 私有部署、单企业、多项目、多成员。首版含任务看板、Owner、依赖、单活跃 Run、租约、手动重试、人类验收；Context 候选/发布版本和快照；Artifact 与审计时间线；Local Bridge 与通用 CLI/MCP 接入；网关工具目录、权限和审批。
 
-首个 Git Provider 实现 GitHub 的 Commit/PR 核验与受保护分支合并；领域接口保持 Repository/Commit/PullRequest 通用概念。数据库、CI、文档通过登记的 MCP 服务接入，不为每类系统另造完整连接器。
+首个 Git Provider 实现 GitHub 的 Commit/PR 核验与受保护分支合并，并已扩展支持 GitLab（含自托管）的只读同步、Commit/MR 核验及独立写凭证的受审批 MR 合并；领域接口保持 Repository/Commit/PullRequest 通用概念。数据库、CI、文档通过登记的 MCP 服务接入，不为每类系统另造完整连接器。
 
 Claude Desktop 1.13576.1（Code / Claude Code 2.1.177）与 Codex CLI 0.153.4 已完成单人双客户端订单样例，Owner 接受两项 Task，见 [2026-09-16 验收记录](acceptance-2026-09-16.md)。部分心跳间隔未达到 30 秒目标，兼容性结论仅限记录中的版本、配置与流程；M01 所需三位真实成员及完整 MVP 场景仍待验收。
 

@@ -53,9 +53,20 @@ accp-ops verify-backup --input /backups/backup.age --identity-file /offline/accp
 
 恢复 JSON 报告提供快照时间、表摘要、RPO 和恢复命令耗时。实际业务 RTO 还包括人工核对、权限重建和部署，必须另计；不能把命令耗时直接宣称为完整业务 RTO。任务、快照、成果、审计与副作用账本均保留。
 
-## 数据库连接池
+## 数据库连接池与数据清理
 
-`ACCP_DATABASE_MAX_CONNS` 控制 API/Worker（及本机 `accp` 入口）pgx 池的 `MaxConns`。默认 **10**；合法范围为 1–1000。容量压测（US-2）可在不改代码的情况下调高/调低该值并重建进程；指标端点暴露 `accp_database_pool_acquired` / `accp_database_pool_max`（当前不暴露池等待时间）。
+`ACCP_DATABASE_MAX_CONNS` 控制 API/Worker（及本机 `accp` 入口）pgx 池的 `MaxConns`。默认 **10**；合法范围为 1–1000。容量压测（US-2）可在不改代码的情况下调高/调低该值并重建进程；指标端点暴露 `accp_database_pool_acquired`、`accp_database_pool_idle`、`accp_database_pool_total`、`accp_database_pool_max`、`accp_database_pool_empty_acquire_total`、`accp_database_pool_canceled_acquire_total`、`accp_database_pool_acquire_duration_seconds_total`，以及 `accp_pgnotify_connected`、`accp_pgnotify_reconnects_total`、`accp_webhooks_pending`、`accp_webhooks_abandoned`。
+
+对非 WORM 投影与缓存表的周期清理仅通过本机 `accp-ops` 执行（绝不向运行时角色开放 `DELETE` 权限，也绝不触碰 17 张 WORM 不可变表；详见 [ADR 0011](adr/0011-m10-collaboration-retention.md)）：
+
+```sh
+# 1. 只读预演：查看超窗候选行数、引用守卫与 17 张受保护 WORM 表名单
+accp-ops retention-plan --database-url-file /run/secrets/migrator_url
+
+# 2. 显式确认执行：按有界批次删除非 WORM 超期行并写入 maintenance_records 审计
+accp-ops retention-apply --confirm --database-url-file /run/secrets/migrator_url \
+  --actor USER_ID --reason 'Monthly projection retention cleanup' --batch-size 5000
+```
 
 ## 监控与故障处置
 
@@ -64,7 +75,9 @@ API 指标通过单独内部端口 `9090/metrics` 暴露，公网 Caddy 不转�
 | 信号 | 处置 |
 | --- | --- |
 | 数据库不可用 / API 5xx | 检查数据库健康和磁盘容量；保持幂等键，恢复后核对提交结果 |
+| 连接池争用（`ACCPDatabasePoolContention`） | 检查慢查询、长事务与 `ACCP_DATABASE_MAX_CONNS` 预算（别忘了 API/Worker 各 1 条独立 `LISTEN` 连接） |
 | Outbox 积压 / 消费失败 | 检查 NATS、契约和 Worker；仅项目 ADMIN 可在运维页授权重放 |
+| Webhook 投递被放弃（`ACCPWebhookAbandoned`） | 在项目管理 → Webhooks 查看投递历史与脱敏载荷，修复接收端后手动重投或发送 `WEBHOOK_PING` 探活 |
 | Worker 60 秒无进展 | 检查进程和依赖；恢复后确认进展指标更新及告警解除 |
 | 租约丢失 | 核查运行和副作用；不能使用旧 fencing token 继续写入 |
 | UNKNOWN / 恢复待核对 | 查询原外部系统，不自动重试；保留原绑定、审批和责任主体 |

@@ -3146,65 +3146,6 @@ paths:
             application/problem+json:
               schema:
                 $ref: ./schemas/domain.schema.json#/$defs/Problem
-  /approvals:
-    get:
-      operationId: listApprovals
-      tags:
-        - Governance
-      summary: List project approvals
-      description: Current project reviewer permissions control visible details.
-      x-accp-actors:
-        - HUMAN
-      security:
-        - HumanBearer: []
-      parameters:
-        - name: project_id
-          in: query
-          required: true
-          description: Project must be authorized by current identity.
-          schema:
-            type: string
-            minLength: 1
-        - name: cursor
-          in: query
-          required: false
-          description: Opaque continuation cursor.
-          schema:
-            type: string
-        - name: limit
-          in: query
-          required: false
-          description: Maximum page size.
-          schema:
-            type: integer
-            minimum: 1
-            maximum: 100
-            default: 50
-      responses:
-        "200":
-          description: Successful operation. Human ownership and resource scopes are validated by the server.
-          headers:
-            ETag:
-              description: Quoted resource version when returning a versioned entity.
-              schema:
-                type: string
-          content:
-            application/json:
-              schema:
-                $ref: ./schemas/domain.schema.json#/$defs/ApprovalPage
-        "400":
-          $ref: "#/components/responses/Problem"
-        "401":
-          $ref: "#/components/responses/Problem"
-        "403":
-          $ref: "#/components/responses/Problem"
-        "404":
-          $ref: "#/components/responses/Problem"
-        "409":
-          $ref: "#/components/responses/Problem"
-        default:
-          $ref: "#/components/responses/Problem"
-      x-accp-milestone: future
   /approvals/{id}:
     get:
       operationId: m3Readapprovalbinding
@@ -3567,65 +3508,6 @@ paths:
         default:
           $ref: "#/components/responses/Problem"
       x-accp-required-scope: events:read
-  /audit-records:
-    get:
-      operationId: listAuditRecords
-      tags:
-        - Governance
-      summary: Read responsibility and evidence trail
-      description: Humans with project audit access. Raw credentials and full sensitive Context bodies are never returned.
-      x-accp-actors:
-        - HUMAN
-      security:
-        - HumanBearer: []
-      parameters:
-        - name: project_id
-          in: query
-          required: true
-          description: Project must be authorized by current identity.
-          schema:
-            type: string
-            minLength: 1
-        - name: cursor
-          in: query
-          required: false
-          description: Opaque continuation cursor.
-          schema:
-            type: string
-        - name: limit
-          in: query
-          required: false
-          description: Maximum page size.
-          schema:
-            type: integer
-            minimum: 1
-            maximum: 100
-            default: 50
-      responses:
-        "200":
-          description: Successful operation. Human ownership and resource scopes are validated by the server.
-          headers:
-            ETag:
-              description: Quoted resource version when returning a versioned entity.
-              schema:
-                type: string
-          content:
-            application/json:
-              schema:
-                $ref: ./schemas/domain.schema.json#/$defs/AuditPage
-        "400":
-          $ref: "#/components/responses/Problem"
-        "401":
-          $ref: "#/components/responses/Problem"
-        "403":
-          $ref: "#/components/responses/Problem"
-        "404":
-          $ref: "#/components/responses/Problem"
-        "409":
-          $ref: "#/components/responses/Problem"
-        default:
-          $ref: "#/components/responses/Problem"
-      x-accp-milestone: future
   /me:
     get:
       operationId: getCurrentHuman

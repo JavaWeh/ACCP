@@ -53,7 +53,7 @@ MVP 管控的是受治理凭证、资源与网关流量。开发者本地拥有�
 
 MVP 默认事件回读 7 天、运行日志 30 天、审计元数据 180 天。被保留审计或成果引用的快照和摘要不能独立清理；对象内容的保留策略由企业配置，删除后保留带原因的墓碑并明确不可再获取正文。法律保留要求由部署企业配置，不预设适用于所有行业。
 
-物理清理默认关闭：审计、快照、运行报告、成果与 outbox 意图账本在数据库层由 immutable 触发器封死 DELETE，属不变量而非缺口。唯一可按 7 天读窗清理的是 `event_feed` 与 `notifications` 两张投影表。只读命令 `accp-ops retention-plan`（纯 SELECT、dry-run）已提供，用于清点超窗候选行数、附引用守卫并列出 protected 不变量名单；它绝不删除任何行、不改 grants，物理清理（apply）路径默认不启用。
+物理清理严格受限于本机运维工具：审计、快照、运行报告、成果与 outbox 意图账本共 17 张表在数据库层由 immutable 触发器封死 `DELETE`，属永久不变量而非缺口。只读命令 `accp-ops retention-plan`（纯 SELECT、dry-run）用于清点非 WORM 投影与缓存表的超窗候选行数、附引用守卫并列出 protected 不变量名单；经运维人员显式确认后，可通过本机命令 `accp-ops retention-apply --confirm --actor ... --reason ...` 对白名单内的 5 张非 WORM 表（超 7 天的 `event_feed` 与 `notifications`、已过期的 `idempotency_records` 与 `organization_idempotency`、终态超 30 天的 `webhook_deliveries`）执行有界批次清理，并在 `maintenance_records` 中记录不可变审计。运行时角色（`accp_api`、`accp_worker`）绝不授予这些表的 `DELETE` 权限（见 [ADR 0011](adr/0011-m10-collaboration-retention.md)）。
 
 审计写入账号无更新/删除历史记录权限；独立备份并记录导出摘要。MVP 不宣称抵御数据库管理员篡改；需要不可抵赖证据时增加独立签名与 WORM 存储。
 
