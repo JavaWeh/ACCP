@@ -5,7 +5,11 @@
 // DOM behaviour (register form, token no-echo, test-pull) is residual
 // managed-server e2e.
 import { expect, test } from "@playwright/test";
-import { normalizeGitLabUrl, normalizeRepository } from "../src/gitProviders";
+import {
+  buildGitSourceURI,
+  normalizeGitLabUrl,
+  normalizeRepository,
+} from "../src/gitProviders";
 
 test("normalizeGitLabUrl accepts a short group/project path", () => {
   expect(normalizeGitLabUrl("group/project")).toBe(
@@ -51,4 +55,23 @@ test("normalizeRepository dispatches on provider", () => {
   expect(normalizeRepository("github", "owner/repo")).toBe(
     "https://github.com/owner/repo",
   );
+});
+
+test("buildGitSourceURI uses provider-specific blob segment", () => {
+  expect(
+    buildGitSourceURI(
+      "github",
+      "https://github.com/acme/orders",
+      "main",
+      "docs/api.md",
+    ),
+  ).toBe("https://github.com/acme/orders/blob/main/docs/api.md");
+  expect(
+    buildGitSourceURI(
+      "gitlab",
+      "https://gitlab.example.com/team/orders/",
+      "main",
+      "/docs/api.md",
+    ),
+  ).toBe("https://gitlab.example.com/team/orders/-/blob/main/docs/api.md");
 });

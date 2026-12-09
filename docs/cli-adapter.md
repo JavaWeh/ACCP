@@ -72,6 +72,9 @@ echo '{"id":"task_cafde1d3e90739e179fb3f8dac3c14e8"}' \
 | 工具 | 读取对象 | 典型输入 |
 | --- | --- | --- |
 | `accp_task` | 一个 Task 的权威状态 | `{"id":"task_..."}` |
+| `accp_tasks` | 项目任务列表（只读，可按状态筛选与翻页） | `{"project_id":"project_...","status":"READY","cursor":""}` |
+| `accp_dependencies` | 任务的前置依赖及已解析成果 ID（只读） | `{"id":"task_...","cursor":""}` |
+| `accp_comments` | 任务的协作评论（只读不可信讨论文本，绝不授权状态变更） | `{"id":"task_...","cursor":""}` |
 | `accp_run` | 一个属主 Run | `{"id":"run_..."}` |
 | `accp_events` | 项目事件（可续 cursor） | `{"project_id":"project_...","cursor":""}` |
 | `accp_snapshot` | 绑定 Run 的不可变 Context 快照 | `{"id":"snapshot_..."}` |
@@ -97,7 +100,8 @@ echo '{"id":"task_cafde1d3e90739e179fb3f8dac3c14e8"}' \
 
 ```sh
 accp-bridge exec --project <id> --base-revision <sha> [--task <id>] \
-  [--report-file <path>] [--grace 10s] -- <cmd> [args...]
+  [--report-file <path>] [--test-report <path>] [--artifacts-file <path>] \
+  [--grace 10s] -- <cmd> [args...]
 ```
 
 流程（`internal/bridge/exec.go`）：
@@ -108,8 +112,13 @@ accp-bridge exec --project <id> --base-revision <sha> [--task <id>] \
 3. 启动子进程，追加环境变量 `ACCP_RUN_ID`、`ACCP_TASK_ID`、`ACCP_SNAPSHOT_FILE`；
    stdin/stdout/stderr 直通。
 4. 子进程运行期间后台心跳（约每 20 秒，携带当前 `If-Match` 版本与 fencing token），
-   复用 stdio 模式的租约逻辑；子进程存活即视为 Run 在用，不受 30 分钟空闲上限约束。
-5. 子进程结束后按结果收尾（每个写步骤都使用独立的幂等键，传输不确定时以原请求重放）。
+   复用 stdio 模式的租约逻辑；子进程存活即视为 Run 在用，不受 30 分钟空闲上限约束。若心跳返回
+   `context_update_available: true`，向 `stderr` 输出一次性提示（不改变当前冻结快照）。
+5. 子进程结束后按结果收尾（每个写步骤都使用独立的幂等键，传输不确定时以原请求重放）。若提供
+   `--test-report <path>`（≤256 KiB UTF-8 文本），自动上传并登记为 `TEST_REPORT` 成果；若提供
+   `--artifacts-file <path>`（≤64 KiB JSON 数组，最多 10 项），可附加本地上传成果
+   （`DOCUMENT`/`TEST_REPORT`/`API_DOCUMENT`）或外部 Git 引用（`COMMIT`/`PULL_REQUEST`/`CODE_DIFF`），
+   全部汇入 `COMPLETION_CANDIDATE` 供人工核验与验收（配置无效时 fail-closed 上报 `FAILURE`）。
 
 | 情形 | Bridge 行为 | `exec` 退出码 |
 | --- | --- | --- |

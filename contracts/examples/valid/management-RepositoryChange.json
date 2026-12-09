@@ -1,0 +1,6 @@
+{
+  "default_branch": "main",
+  "display_name": "Orders Service (GitLab)",
+  "access_token": "glpat-rotated-example-not-real",
+  "reason": "Quarterly read-only repository token rotation"
+}

@@ -83,3 +83,83 @@ func TestMCPDownstreamUsesSeparateCredentialAndOperationBinding(t *testing.T) {
 		t.Fatal("production accepted cleartext endpoint")
 	}
 }
+
+type roundTripFunc func(*http.Request) (*http.Response, error)
+
+func (f roundTripFunc) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
+
+func TestGitLabMergeBackendUsesIndependentCredentialAndReconciles(t *testing.T) {
+	t.Setenv("ACCP_TEST_GITLAB_MERGE_TOKEN", "glpat-write-merge-only")
+	sha := "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+	merged := "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+	config := []Backend{{
+		ID:            "gitlab_merge",
+		ProjectID:     "project_test",
+		ResourceID:    "repo_gitlab",
+		Kind:          "git.merge",
+		Provider:      "gitlab",
+		Version:       "1",
+		RepositoryURL: "https://gitlab.example.com/team/orders",
+		CredentialEnv: "ACCP_TEST_GITLAB_MERGE_TOKEN",
+		InputSchema: map[string]any{
+			"type": "object",
+			"properties": map[string]any{
+				"pull_request": map[string]any{"type": "integer", "minimum": 1},
+				"commit_sha":   map[string]any{"type": "string", "pattern": "^[a-f0-9]{40}$"},
+			},
+			"required":             []string{"pull_request", "commit_sha"},
+			"additionalProperties": false,
+		},
+	}}
+	file := filepath.Join(t.TempDir(), "tools.json")
+	data, _ := json.Marshal(config)
+	if e := os.WriteFile(file, data, 0600); e != nil {
+		t.Fatal(e)
+	}
+	reg, e := Load(file, false)
+	if e != nil {
+		t.Fatalf("load gitlab merge backend: %v", e)
+	}
+	reg.GitLabClient = &http.Client{Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
+		if r.URL.Host != "gitlab.example.com" || r.Header.Get("PRIVATE-TOKEN") != "glpat-write-merge-only" {
+			t.Fatalf("wrong host or credential: %s %q", r.URL.Host, r.Header.Get("PRIVATE-TOKEN"))
+		}
+		if r.Method == "PUT" {
+			return &http.Response{StatusCode: 200, Body: http.NoBody, Header: http.Header{}}, nil
+		}
+		return &http.Response{StatusCode: 404, Body: http.NoBody, Header: http.Header{}}, nil
+	})}
+	// Replace stub with JSON-returning responses for Execute and Reconcile.
+	reg.GitLabClient = &http.Client{Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
+		if r.URL.Host != "gitlab.example.com" || r.Header.Get("PRIVATE-TOKEN") != "glpat-write-merge-only" {
+			t.Fatalf("wrong host or credential: %s %q", r.URL.Host, r.Header.Get("PRIVATE-TOKEN"))
+		}
+		rec := httptest.NewRecorder()
+		if r.Method == "PUT" {
+			_, _ = rec.WriteString(`{"state":"merged","merge_commit_sha":"` + merged + `"}`)
+		} else {
+			_, _ = rec.WriteString(`{"state":"merged","diff_refs":{"head_sha":"` + sha + `"}}`)
+		}
+		return rec.Result(), nil
+	})}
+	b, e := reg.Get("gitlab_merge", "project_test")
+	if e != nil {
+		t.Fatal(e)
+	}
+	args := map[string]any{"pull_request": float64(7), "commit_sha": sha}
+	res, e := reg.Execute(context.Background(), b, args, "inv_1", "main")
+	if e != nil || res["merged"] != true || res["commit_sha"] != merged {
+		t.Fatalf("gitlab merge execute: %v %v", res, e)
+	}
+	recRes, e := reg.Reconcile(context.Background(), b, args, "inv_1", "main")
+	if e != nil || recRes["merged"] != true || recRes["head_sha"] != sha {
+		t.Fatalf("gitlab merge reconcile: %v %v", recRes, e)
+	}
+	// Missing independent credential_env must be rejected for GitLab merge.
+	config[0].CredentialEnv = ""
+	data, _ = json.Marshal(config)
+	_ = os.WriteFile(file, data, 0600)
+	if _, e = Load(file, false); e == nil {
+		t.Fatal("gitlab merge loaded without independent credential_env")
+	}
+}

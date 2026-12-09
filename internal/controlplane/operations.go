@@ -61,7 +61,29 @@ func listRecoveryItems(q *request) (reply, error) {
 }
 func projectDiagnostics(q *request) (reply, error) {
 	var paused bool
-	var outbox, failed, unknown, approvals, expired, recovery int64
-	err := q.tx.QueryRow(q.http.Context(), `SELECT (SELECT maintenance FROM runtime_state WHERE id='default'),(SELECT count(*) FROM outbox_events WHERE project_id=$1 AND delivered_at IS NULL),(SELECT count(*) FROM event_failures f JOIN outbox_events o ON o.id=f.event_id WHERE o.project_id=$1 AND f.resolved_at IS NULL),(SELECT count(*) FROM tool_invocations WHERE project_id=$1 AND status='UNKNOWN'),(SELECT count(*) FROM approvals WHERE project_id=$1 AND document->>'status'='PENDING'),(SELECT count(*) FROM task_runs WHERE project_id=$1 AND status='RUNNING' AND lease_expires_at<clock_timestamp()),(SELECT count(*) FROM recovery_items WHERE project_id=$1 AND resolved_at IS NULL)`, q.project).Scan(&paused, &outbox, &failed, &unknown, &approvals, &expired, &recovery)
-	return reply{status: 200, body: Object{"project_id": q.project, "maintenance": paused, "outbox_pending": outbox, "event_failures": failed, "unknown_operations": unknown, "pending_approvals": approvals, "expired_leases": expired, "recovery_pending": recovery, "checked_at": now()}}, err
+	var outbox, failed, unknown, approvals, expired, recovery, webhooksPending, webhooksAbandoned int64
+	err := q.tx.QueryRow(q.http.Context(), `SELECT
+		(SELECT maintenance FROM runtime_state WHERE id='default'),
+		(SELECT count(*) FROM outbox_events WHERE project_id=$1 AND delivered_at IS NULL),
+		(SELECT count(*) FROM event_failures f JOIN outbox_events o ON o.id=f.event_id WHERE o.project_id=$1 AND f.resolved_at IS NULL),
+		(SELECT count(*) FROM tool_invocations WHERE project_id=$1 AND status='UNKNOWN'),
+		(SELECT count(*) FROM approvals WHERE project_id=$1 AND document->>'status'='PENDING'),
+		(SELECT count(*) FROM task_runs WHERE project_id=$1 AND status='RUNNING' AND lease_expires_at<clock_timestamp()),
+		(SELECT count(*) FROM recovery_items WHERE project_id=$1 AND resolved_at IS NULL),
+		(SELECT count(*) FROM webhook_deliveries WHERE project_id=$1 AND delivered_at IS NULL AND abandoned_at IS NULL),
+		(SELECT count(*) FROM webhook_deliveries WHERE project_id=$1 AND delivered_at IS NULL AND abandoned_at IS NOT NULL)`,
+		q.project).Scan(&paused, &outbox, &failed, &unknown, &approvals, &expired, &recovery, &webhooksPending, &webhooksAbandoned)
+	return reply{status: 200, body: Object{
+		"project_id":         q.project,
+		"maintenance":        paused,
+		"outbox_pending":     outbox,
+		"event_failures":     failed,
+		"unknown_operations": unknown,
+		"pending_approvals":  approvals,
+		"expired_leases":     expired,
+		"recovery_pending":   recovery,
+		"webhooks_pending":   webhooksPending,
+		"webhooks_abandoned": webhooksAbandoned,
+		"checked_at":         now(),
+	}}, err
 }

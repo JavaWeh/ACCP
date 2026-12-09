@@ -47,6 +47,11 @@ export const labelKeys: Record<string, MessageKey> = {
   PROJECT_STANDARD: "项目规范",
   SUCCESS: "成功",
   REVIEW_REQUIRED: "需要验收",
+  APPROVAL_REQUESTED: "待人工审批",
   APPROVAL_DECIDED: "审批已决定",
   TASK_BLOCKED: "任务受阻",
+  TASK_COMPLETED: "任务已完成",
+  CONTEXT_PUBLISHED: "上下文已发布",
+  DELIVERED: "已送达",
+  ABANDONED: "已放弃",
 };

@@ -28,6 +28,7 @@ test("notificationLabelKey maps every known type to a distinct label", () => {
     "APPROVAL_PENDING",
     "TASK_BLOCKED",
     "COMMENT_MENTION",
+    "CONTEXT_DRIFT",
   ]) {
     expect(notificationLabelKey(type)).toBe(NOTIFICATION_LABELS[type]);
   }

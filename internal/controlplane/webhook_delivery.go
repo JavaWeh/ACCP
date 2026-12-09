@@ -68,8 +68,8 @@ var webhookTopLevel = map[string]bool{
 // here (and any future free-text or body field) is dropped so it can never
 // leak. Any *_user_id is also kept (actor/owner references carry no secret).
 var webhookDataFields = map[string]bool{
-	"task_id": true, "task_run_id": true, "context_snapshot_id": true,
-	"artifact_id": true, "artifact_ids": true, "approval_id": true,
+	"task_id": true, "task_run_id": true, "context_id": true, "context_version_id": true,
+	"context_snapshot_id": true, "artifact_id": true, "artifact_ids": true, "approval_id": true,
 	"invocation_id": true, "assignment_id": true, "session_id": true,
 	"execution_session_id": true, "decision": true, "error_code": true,
 	"run_status": true, "status": true, "content_digest": true,
@@ -102,6 +102,27 @@ func redactEvent(event map[string]any) map[string]any {
 		out["data"] = redacted
 	}
 	return out
+}
+
+// webhookPingPayload builds a redacted synthetic CloudEvents ping payload for
+// operator webhook verification (F15).
+func webhookPingPayload(org, project, webhookID, deliveryID string) []byte {
+	event := map[string]any{
+		"specversion":     "1.0",
+		"id":              deliveryID,
+		"type":            "io.accp.WEBHOOK_PING.v1",
+		"source":          "urn:accp:control-plane",
+		"subject":         "webhooks/" + webhookID,
+		"time":            now(),
+		"datacontenttype": "application/json",
+		"data": map[string]any{
+			"organization_id": org,
+			"project_id":      project,
+			"aggregate_id":    webhookID,
+		},
+	}
+	payload, _ := json.Marshal(redactEvent(event))
+	return payload
 }
 
 func newWebhookSecret(s *Server) (plaintext, sealed string, err error) {

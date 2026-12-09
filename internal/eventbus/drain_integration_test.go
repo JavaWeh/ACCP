@@ -115,6 +115,10 @@ func newSchemaPool(t *testing.T, ctx context.Context, url string) *pgxpool.Pool 
 	if err != nil {
 		t.Fatal(err)
 	}
+	if _, err = admin.Exec(ctx, `DO $$ BEGIN PERFORM pg_advisory_xact_lock(1094927199); CREATE EXTENSION IF NOT EXISTS pg_trgm SCHEMA public; END $$`); err != nil {
+		admin.Close()
+		t.Fatal(err)
+	}
 	schema := fmt.Sprintf("evbus_%d", time.Now().UnixNano())
 	if _, err = admin.Exec(ctx, `CREATE SCHEMA `+pgx.Identifier{schema}.Sanitize()); err != nil {
 		admin.Close()

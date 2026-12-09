@@ -1,0 +1,16 @@
+{
+  "task_id": "task_orders_api",
+  "has_active_run": false,
+  "drifted_count": 1,
+  "items": [
+    {
+      "context_id": "ctx_orders_api",
+      "context_name": "Orders API Contract",
+      "pinned_version_id": "cv_orders_v1",
+      "pinned_source_revision": "1.0",
+      "latest_published_version_id": "cv_orders_v2",
+      "latest_source_revision": "2.0",
+      "drifted": true
+    }
+  ]
+}

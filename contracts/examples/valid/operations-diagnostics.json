@@ -7,5 +7,7 @@
   "pending_approvals": 0,
   "expired_leases": 0,
   "recovery_pending": 0,
+  "webhooks_pending": 0,
+  "webhooks_abandoned": 0,
   "checked_at": "2026-09-17T00:00:00Z"
 }

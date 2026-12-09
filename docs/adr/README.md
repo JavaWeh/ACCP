@@ -22,3 +22,5 @@ ADR 描述设计选择与代价；“接受”表示设计基线已选定，不�
 - [0009：维护门禁与可验证恢复](0009-recovery-and-maintenance.md)。
 
 - [0010：PostgreSQL NOTIFY 仅作事件唤醒提示](0010-event-wakeup-hints.md)。
+
+- [0011：M10 协作闭环、多 Git 提供商凭证隔离与非 WORM 批量清理](0011-m10-collaboration-retention.md)。

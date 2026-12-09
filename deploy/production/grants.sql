@@ -21,9 +21,10 @@ GRANT INSERT ON human_users,projects,memberships,repositories,organization_idemp
 -- Neither is granted DELETE (comments soft-delete; notifications age out at read time).
 -- F5 webhook_endpoints: the API creates/changes/rotates/enables and deletes endpoints
 -- (DELETE cascades to webhook_deliveries via the FK, which needs no child DELETE grant).
-GRANT UPDATE ON projects,memberships,organization_idempotency,contexts,context_versions,tasks,idempotency_records,
+-- F15 webhook_deliveries: the API replays failed/abandoned undelivered deliveries via UPDATE only (never DELETE).
+GRANT UPDATE ON projects,memberships,repositories,organization_idempotency,contexts,context_versions,tasks,idempotency_records,
  outbox_events,agent_sessions,assignments,task_dependencies,task_runs,artifacts,tool_policies,tool_invocations,approvals,
- notifications,task_comments,webhook_endpoints TO accp_api;
+ notifications,task_comments,webhook_endpoints,webhook_deliveries TO accp_api;
 GRANT DELETE ON task_dependencies,task_contexts,webhook_endpoints TO accp_api;
 GRANT INSERT ON audit_records,outbox_events,event_inbox,event_feed,event_failures,worker_health,webhook_deliveries TO accp_worker;
 -- F5 fan-out advances webhook_endpoints.delivered_sequence; dispatch records

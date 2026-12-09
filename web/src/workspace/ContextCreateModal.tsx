@@ -26,7 +26,9 @@ export function ContextCreateModal({
       <Field label={translate("资料来源")}>
         <Select value={sourceMode} onChange={setSourceMode}>
           <option value="ACCP">ACCP</option>
-          <option value="GIT">GitHub</option>
+          <option value="GIT">
+            {translate("Git 仓库（GitHub / GitLab）")}
+          </option>
         </Select>
       </Field>
       <Form
@@ -58,11 +60,12 @@ export function ContextCreateModal({
         </Field>
         {sourceMode === "GIT" ? (
           <>
-            <Field label={translate("已登记的 GitHub 仓库")}>
+            <Field label={translate("已登记的 Git 仓库")}>
               <Select name="repository" required>
                 {gitRepositories.map((repo) => (
                   <option key={repo.id} value={repo.id}>
-                    {repo.url}
+                    [{repo.provider_id === "gitlab" ? "GitLab" : "GitHub"}]{" "}
+                    {repo.display_name || repo.url}
                   </option>
                 ))}
               </Select>

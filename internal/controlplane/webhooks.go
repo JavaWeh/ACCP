@@ -1,6 +1,9 @@
 package controlplane
 
 import (
+	"encoding/base64"
+	"encoding/json"
+	"strconv"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -17,18 +20,24 @@ import (
 // BLOCKED task is expressed internally by TASK_FAILED, so the subscription name
 // TASK_BLOCKED binds to the TASK_FAILED event kind.
 var webhookEventKind = map[string]string{
-	"REVIEW_REQUIRED":  "REVIEW_REQUIRED",
-	"APPROVAL_DECIDED": "APPROVAL_DECIDED",
-	"TASK_BLOCKED":     "TASK_FAILED",
+	"REVIEW_REQUIRED":    "REVIEW_REQUIRED",
+	"APPROVAL_REQUESTED": "APPROVAL_REQUESTED",
+	"APPROVAL_DECIDED":   "APPROVAL_DECIDED",
+	"TASK_BLOCKED":       "TASK_FAILED",
+	"TASK_COMPLETED":     "TASK_COMPLETED",
+	"CONTEXT_PUBLISHED":  "CONTEXT_PUBLISHED",
 }
 
 func (s *Server) webhookRoutes(routes map[string]operation) {
 	for path, op := range map[string]operation{
-		"GET /api/v1/projects/{id}/webhooks":                      {table: "projects", role: "ADMIN", run: listWebhooks},
-		"POST /api/v1/projects/{id}/webhooks":                     {table: "projects", role: "ADMIN", schema: "ManagementCreateWebhook", run: createWebhook},
-		"POST /api/v1/projects/{id}/webhooks/{wid}/changes":       {table: "projects", role: "ADMIN", conditional: true, schema: "ManagementWebhookChange", run: changeWebhook},
-		"POST /api/v1/projects/{id}/webhooks/{wid}/rotate-secret": {table: "projects", role: "ADMIN", run: rotateWebhookSecret},
-		"POST /api/v1/projects/{id}/webhooks/{wid}/delete":        {table: "projects", role: "ADMIN", run: deleteWebhook},
+		"GET /api/v1/projects/{id}/webhooks":                                {table: "projects", role: "ADMIN", run: listWebhooks},
+		"POST /api/v1/projects/{id}/webhooks":                               {table: "projects", role: "ADMIN", schema: "ManagementCreateWebhook", run: createWebhook},
+		"POST /api/v1/projects/{id}/webhooks/{wid}/changes":                 {table: "projects", role: "ADMIN", conditional: true, schema: "ManagementWebhookChange", run: changeWebhook},
+		"POST /api/v1/projects/{id}/webhooks/{wid}/rotate-secret":           {table: "projects", role: "ADMIN", run: rotateWebhookSecret},
+		"POST /api/v1/projects/{id}/webhooks/{wid}/delete":                  {table: "projects", role: "ADMIN", run: deleteWebhook},
+		"GET /api/v1/projects/{id}/webhooks/{wid}/deliveries":               {table: "projects", role: "ADMIN", run: listWebhookDeliveries},
+		"POST /api/v1/projects/{id}/webhooks/{wid}/deliveries/{did}/replay": {table: "projects", role: "ADMIN", schema: "M2Reason", run: replayWebhookDelivery},
+		"POST /api/v1/projects/{id}/webhooks/{wid}/test":                    {table: "projects", role: "ADMIN", run: testWebhook},
 	} {
 		routes[path] = op
 	}
@@ -231,4 +240,194 @@ func deleteWebhook(q *request) (reply, error) {
 		return reply{}, fail(404, "NOT_FOUND", "Webhook not found.")
 	}
 	return reply{status: 200, resource: wid, version: 1, body: Object{"id": wid, "status": "DELETED"}}, nil
+}
+
+type webhookDeliveryCursor struct {
+	Path string
+	At   string
+	ID   string
+}
+
+func webhookDeliveryStatus(deliveredAt, abandonedAt *time.Time) string {
+	switch {
+	case deliveredAt != nil:
+		return "DELIVERED"
+	case abandonedAt != nil:
+		return "ABANDONED"
+	default:
+		return "PENDING"
+	}
+}
+
+func webhookDeliveryDoc(id, endpointID, eventID, eventType string, eventSeq int64, payload []byte, attempts int, nextAttemptAt, createdAt time.Time, deliveredAt, abandonedAt *time.Time, lastStatus *int, lastError *string) Object {
+	var parsed any
+	if json.Unmarshal(payload, &parsed) != nil {
+		parsed = Object{}
+	}
+	doc := Object{
+		"id":              id,
+		"endpoint_id":     endpointID,
+		"event_id":        eventID,
+		"event_sequence":  eventSeq,
+		"event_type":      eventType,
+		"status":          webhookDeliveryStatus(deliveredAt, abandonedAt),
+		"attempts":        attempts,
+		"next_attempt_at": nextAttemptAt.UTC().Format(time.RFC3339Nano),
+		"created_at":      createdAt.UTC().Format(time.RFC3339Nano),
+		"payload":         parsed,
+	}
+	if deliveredAt != nil {
+		doc["delivered_at"] = deliveredAt.UTC().Format(time.RFC3339Nano)
+	}
+	if abandonedAt != nil {
+		doc["abandoned_at"] = abandonedAt.UTC().Format(time.RFC3339Nano)
+	}
+	if lastStatus != nil {
+		doc["last_status"] = *lastStatus
+	}
+	if lastError != nil {
+		doc["last_error_code"] = *lastError
+	}
+	return doc
+}
+
+func listWebhookDeliveries(q *request) (reply, error) {
+	wid := q.http.PathValue("wid")
+	var exists int
+	if err := q.tx.QueryRow(q.http.Context(), `SELECT 1 FROM webhook_endpoints WHERE id=$1 AND project_id=$2 AND organization_id=$3`, wid, q.project, q.org).Scan(&exists); err != nil {
+		if err == pgx.ErrNoRows {
+			return reply{}, fail(404, "NOT_FOUND", "Webhook not found.")
+		}
+		return reply{}, err
+	}
+	limit := 50
+	if raw := q.http.URL.Query().Get("limit"); raw != "" {
+		n, err := strconv.Atoi(raw)
+		if err != nil || n < 1 || n > 100 {
+			return reply{}, fail(400, "INVALID_PAGE", "limit must be between 1 and 100.")
+		}
+		limit = n
+	}
+	var curAt, curID string
+	if raw := q.http.URL.Query().Get("cursor"); raw != "" {
+		data, err := base64.RawURLEncoding.DecodeString(raw)
+		var c webhookDeliveryCursor
+		if err != nil || json.Unmarshal(data, &c) != nil || c.Path != q.http.URL.Path || c.ID == "" || len(c.ID) > 128 {
+			return reply{}, fail(400, "INVALID_CURSOR", "The cursor must belong to this collection.")
+		}
+		curAt, curID = c.At, c.ID
+	}
+	query := `SELECT id,event_id,event_sequence,event_type,payload,attempts,next_attempt_at,delivered_at,abandoned_at,last_status,last_error_code,created_at
+		FROM webhook_deliveries WHERE endpoint_id=$1 AND project_id=$2 AND organization_id=$3`
+	args := []any{wid, q.project, q.org, limit + 1}
+	if curID != "" {
+		query += ` AND (created_at,id) < ($5::timestamptz,$6)`
+		args = append(args, curAt, curID)
+	}
+	query += ` ORDER BY created_at DESC, id DESC LIMIT $4`
+	rows, err := q.tx.Query(q.http.Context(), query, args...)
+	if err != nil {
+		return reply{}, err
+	}
+	defer rows.Close()
+	items := []Object{}
+	for rows.Next() {
+		var id, eventID, eventType string
+		var eventSeq int64
+		var payload []byte
+		var attempts int
+		var nextAttemptAt, createdAt time.Time
+		var deliveredAt, abandonedAt *time.Time
+		var lastStatus *int
+		var lastError *string
+		if err = rows.Scan(&id, &eventID, &eventSeq, &eventType, &payload, &attempts, &nextAttemptAt, &deliveredAt, &abandonedAt, &lastStatus, &lastError, &createdAt); err != nil {
+			return reply{}, err
+		}
+		items = append(items, webhookDeliveryDoc(id, wid, eventID, eventType, eventSeq, payload, attempts, nextAttemptAt, createdAt, deliveredAt, abandonedAt, lastStatus, lastError))
+	}
+	if err = rows.Err(); err != nil {
+		return reply{}, err
+	}
+	body := Object{"items": items, "next_cursor": nil}
+	if len(items) > limit {
+		body["items"] = items[:limit]
+		last := items[limit-1]
+		encoded, _ := json.Marshal(webhookDeliveryCursor{Path: q.http.URL.Path, At: textValue(last, "created_at"), ID: textValue(last, "id")})
+		body["next_cursor"] = base64.RawURLEncoding.EncodeToString(encoded)
+	}
+	return reply{status: 200, body: body}, nil
+}
+
+func replayWebhookDelivery(q *request) (reply, error) {
+	wid := q.http.PathValue("wid")
+	did := q.http.PathValue("did")
+	var deliveredAt *time.Time
+	err := q.tx.QueryRow(q.http.Context(),
+		`SELECT delivered_at FROM webhook_deliveries WHERE id=$1 AND endpoint_id=$2 AND project_id=$3 AND organization_id=$4 FOR UPDATE`,
+		did, wid, q.project, q.org).Scan(&deliveredAt)
+	if err == pgx.ErrNoRows {
+		return reply{}, fail(404, "NOT_FOUND", "Webhook delivery not found.")
+	}
+	if err != nil {
+		return reply{}, err
+	}
+	if deliveredAt != nil {
+		return reply{}, fail(409, "ALREADY_DELIVERED", "This webhook delivery has already succeeded and cannot be replayed.")
+	}
+	var eventID, eventType string
+	var eventSeq int64
+	var payload []byte
+	var attempts int
+	var nextAttemptAt, createdAt time.Time
+	var abandonedAt *time.Time
+	var lastStatus *int
+	var lastError *string
+	err = q.tx.QueryRow(q.http.Context(), `UPDATE webhook_deliveries
+		SET attempts=0, abandoned_at=NULL, next_attempt_at=now(), last_error_code=NULL
+		WHERE id=$1 AND endpoint_id=$2 AND project_id=$3 AND organization_id=$4
+		RETURNING event_id,event_sequence,event_type,payload,attempts,next_attempt_at,delivered_at,abandoned_at,last_status,last_error_code,created_at`,
+		did, wid, q.project, q.org).Scan(&eventID, &eventSeq, &eventType, &payload, &attempts, &nextAttemptAt, &deliveredAt, &abandonedAt, &lastStatus, &lastError, &createdAt)
+	if err != nil {
+		return reply{}, err
+	}
+	doc := webhookDeliveryDoc(did, wid, eventID, eventType, eventSeq, payload, attempts, nextAttemptAt, createdAt, deliveredAt, abandonedAt, lastStatus, lastError)
+	return reply{status: 200, resource: did, version: 1, body: doc}, nil
+}
+
+func testWebhook(q *request) (reply, error) {
+	if q.server.signer == nil {
+		return reply{}, fail(503, "WEBHOOK_SIGNING_UNAVAILABLE", "The server is not configured to store webhook signing secrets.")
+	}
+	wid := q.http.PathValue("wid")
+	var target, sealed string
+	err := q.tx.QueryRow(q.http.Context(),
+		`SELECT url,signing_secret FROM webhook_endpoints WHERE id=$1 AND project_id=$2 AND organization_id=$3`,
+		wid, q.project, q.org).Scan(&target, &sealed)
+	if err == pgx.ErrNoRows {
+		return reply{}, fail(404, "NOT_FOUND", "Webhook not found.")
+	}
+	if err != nil {
+		return reply{}, err
+	}
+	deliveryID := newID("whping")
+	payload := webhookPingPayload(q.org, q.project, wid, deliveryID)
+	start := time.Now()
+	status, code := q.server.sendWebhook(q.http.Context(), q.server.webhookClient(), target, "WEBHOOK_PING", deliveryID, sealed, payload)
+	durationMS := time.Since(start).Milliseconds()
+	body := Object{
+		"ok":          code == "",
+		"delivery_id": deliveryID,
+		"duration_ms": durationMS,
+	}
+	if status != 0 {
+		body["status"] = status
+	} else {
+		body["status"] = nil
+	}
+	if code != "" {
+		body["error_code"] = code
+	} else {
+		body["error_code"] = nil
+	}
+	return reply{status: 200, resource: wid, version: 1, body: body}, nil
 }

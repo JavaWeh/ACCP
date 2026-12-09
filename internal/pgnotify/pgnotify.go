@@ -8,10 +8,32 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"sync/atomic"
 	"time"
 
 	"github.com/jackc/pgx/v5"
 )
+
+// ListenerStats summarizes live LISTEN/NOTIFY listener health for Prometheus
+// metrics without exposing connection details.
+type ListenerStats struct {
+	Connected  int64
+	Reconnects int64
+}
+
+var (
+	activeListeners    atomic.Int64
+	listenerReconnects atomic.Int64
+)
+
+// Stats returns the current count of connected LISTEN loops and cumulative
+// reconnect attempts since process start.
+func Stats() ListenerStats {
+	return ListenerStats{
+		Connected:  activeListeners.Load(),
+		Reconnects: listenerReconnects.Load(),
+	}
+}
 
 // Channel names are fixed identifiers declared by migration 012.
 const (
@@ -37,6 +59,7 @@ func Listen(ctx context.Context, config *pgx.ConnConfig, channel string, notify 
 			return
 		}
 		// Error text can carry connection details; log only its type.
+		listenerReconnects.Add(1)
 		slog.Warn("event wake-up listener disconnected; timers remain the fallback", "channel", channel, "error_type", errorType(err))
 		if time.Since(started) > maxBackoff {
 			backoff = minBackoff
@@ -66,6 +89,8 @@ func listenOnce(ctx context.Context, config *pgx.ConnConfig, channel string, not
 	if _, err = conn.Exec(ctx, "LISTEN "+pgx.Identifier{channel}.Sanitize()); err != nil {
 		return err
 	}
+	activeListeners.Add(1)
+	defer activeListeners.Add(-1)
 	// Anything committed while we were disconnected produced no notification;
 	// one synthetic wake lets the caller catch up immediately.
 	notify("")

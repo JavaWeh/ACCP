@@ -1,0 +1,35 @@
+{
+  "items": [
+    {
+      "id": "whd_01",
+      "endpoint_id": "webhook_01",
+      "event_id": "event_01",
+      "event_sequence": 42,
+      "event_type": "CONTEXT_PUBLISHED",
+      "status": "ABANDONED",
+      "attempts": 10,
+      "next_attempt_at": "2026-12-09T01:00:00Z",
+      "abandoned_at": "2026-12-09T01:05:00Z",
+      "last_status": 503,
+      "last_error_code": "HTTP_5XX",
+      "created_at": "2026-12-09T00:55:00Z",
+      "payload": {
+        "specversion": "1.0",
+        "id": "event_01",
+        "type": "io.accp.CONTEXT_PUBLISHED.v1",
+        "source": "urn:accp:control-plane",
+        "subject": "contexts/ctx_01",
+        "time": "2026-12-09T00:55:00Z",
+        "datacontenttype": "application/json",
+        "data": {
+          "organization_id": "org_01",
+          "project_id": "proj_01",
+          "context_id": "ctx_01",
+          "context_version_id": "ver_02",
+          "published_by_user_id": "user_admin"
+        }
+      }
+    }
+  ],
+  "next_cursor": null
+}

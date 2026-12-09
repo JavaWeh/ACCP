@@ -149,6 +149,7 @@ func New(pool *pgxpool.Pool, authenticator auth.Authenticator, options ...Option
 		"GET /api/v1/projects/{id}/workbench":                            {table: "projects", run: projectWorkbench},
 		"POST /api/v1/projects/{id}/tasks":                               {table: "projects", schema: "CreateTask", role: "MEMBER", run: createTask},
 		"GET /api/v1/tasks/{id}":                                         {table: "tasks", run: getResource("tasks")},
+		"GET /api/v1/tasks/{id}/context-drift":                           {table: "tasks", scope: "tasks:read", run: getTaskContextDrift},
 		"POST /api/v1/tasks/{id}/commands":                               {table: "tasks", schema: "TaskCommand", conditional: true, run: commandTask},
 		"POST /api/v1/tasks/{id}/edit":                                   {table: "tasks", schema: "EditTask", conditional: true, run: editTask},
 		"POST /api/v1/tasks/{id}/transfer":                               {table: "tasks", schema: "TransferTask", conditional: true, run: transferTask},

@@ -36,3 +36,13 @@ groups:
         for: 1m
         labels: {severity: warning}
         annotations: {summary: 'Human approval or reconciliation required; never blindly retry UNKNOWN'}
+      - alert: ACCPDatabasePoolContention
+        expr: increase(accp_database_pool_canceled_acquire_total[5m]) > 0 or rate(accp_database_pool_empty_acquire_total[5m]) > 1
+        for: 2m
+        labels: {severity: warning}
+        annotations: {summary: 'PostgreSQL connection pool is under contention; review ACCP_DB_MAX_CONNS and slow queries'}
+      - alert: ACCPWebhookAbandoned
+        expr: accp_webhooks_abandoned > 0
+        for: 2m
+        labels: {severity: warning}
+        annotations: {summary: 'One or more outbound webhook deliveries reached the retry ceiling; inspect deliveries and replay if appropriate'}

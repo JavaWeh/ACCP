@@ -155,9 +155,13 @@ func requestInvocation(q *request) (reply, error) {
 		refs = append(refs, doc)
 	}
 	if b.Kind == "git.merge" {
+		expectedURI := fmt.Sprintf("%s/pull/%v", b.RepositoryURL, args["pull_request"])
+		if b.Provider == "gitlab" {
+			expectedURI = fmt.Sprintf("%s/-/merge_requests/%v", b.RepositoryURL, args["pull_request"])
+		}
 		matched := false
 		for _, a := range refs {
-			if a["kind"] == "PULL_REQUEST" && a["immutable_revision"] == args["commit_sha"] && a["uri"] == fmt.Sprintf("%s/pull/%v", b.RepositoryURL, args["pull_request"]) {
+			if a["kind"] == "PULL_REQUEST" && a["immutable_revision"] == args["commit_sha"] && a["uri"] == expectedURI {
 				matched = true
 			}
 		}

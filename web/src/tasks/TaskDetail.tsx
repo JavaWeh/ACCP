@@ -12,6 +12,8 @@ import { TaskEvidencePanel } from "./TaskEvidencePanel";
 import { TaskHistoryPanel } from "./TaskHistoryPanel";
 import { TaskToolTimeline } from "./TaskToolTimeline";
 import { TaskComments } from "./TaskComments";
+import { TaskSnapshotModal } from "./TaskSnapshotModal";
+import type { TaskContextDrift } from "./TaskDriftBanner";
 import { routePath } from "../routing";
 import { reviewer } from "../workspace/reviewer";
 
@@ -20,20 +22,29 @@ export function TaskDetail({
   id,
   live,
   close,
+  onOpenTask,
 }: {
   w: Workspace;
   id: string;
   live?: string;
   close: () => void;
+  onOpenTask?: (id: string) => void;
 }) {
   const { translate } = useI18n();
 
   const [task, setTask] = useState<Doc>();
   const [runs, setRuns] = useState<Doc[]>([]);
+  const [selectedRunID, setSelectedRunID] = useState("");
+  const [runReloadTick, setRunReloadTick] = useState(0);
   const [artifacts, setArtifacts] = useState<Doc[]>([]);
   const [reports, setReports] = useState<Doc[]>([]);
   const [reviews, setReviews] = useState<Doc[]>([]);
+  const [assignments, setAssignments] = useState<Doc[]>([]);
+  const [agents, setAgents] = useState<Doc[]>([]);
   const [dependencies, setDependencies] = useState<Doc[]>([]);
+  const [dependents, setDependents] = useState<Doc[]>([]);
+  const [drift, setDrift] = useState<TaskContextDrift>();
+  const [snapshotID, setSnapshotID] = useState<string>();
   const [dependencySearch, setDependencySearch] = useState("");
   const [dependencyCandidates, setDependencyCandidates] = useState<Doc[]>([]);
   const [editVersions, setEditVersions] = useState<Doc[]>([]);
@@ -42,37 +53,64 @@ export function TaskDetail({
   const [tab, setTab] = useState("overview");
   const [reviewDecision, setReviewDecision] = useState("ACCEPT");
   async function load() {
-    const [t, r, rev, dep] = await Promise.all([
+    const [t, r, rev, dep, succ, asg, ag, dr] = await Promise.all([
       w.api.call(`/tasks/${id}`),
       w.api.all(`/tasks/${id}/runs`),
       w.api.all(`/tasks/${id}/reviews`),
       w.api.all(`/tasks/${id}/dependencies`),
+      w.api.all(`/tasks/${id}/dependents`).catch(() => []),
+      w.api.all(`/tasks/${id}/assignments`).catch(() => []),
+      w.api.all(`/projects/${w.project.id}/agents`).catch(() => []),
+      w.api
+        .call<TaskContextDrift>(`/tasks/${id}/context-drift`)
+        .catch(() => undefined),
     ]);
     setTask(t);
     r.sort((a, b) => b.attempt - a.attempt);
     setRuns(r);
     setReviews(rev);
     setDependencies(dep);
-    if (r.length) {
-      const [a, p] = await Promise.all([
-        w.api.all(`/task-runs/${r[0].id}/artifacts`),
-        w.api.all(`/task-runs/${r[0].id}/reports`),
-      ]);
-      setArtifacts(a);
-      setReports(p);
-    } else {
-      setArtifacts([]);
-      setReports([]);
-    }
+    setDependents(succ);
+    setAssignments(asg);
+    setAgents(ag);
+    setDrift(dr);
+    setSelectedRunID((prev) =>
+      r.some((item) => item.id === prev) ? prev : r[0]?.id || "",
+    );
+    setRunReloadTick((n) => n + 1);
   }
   useEffect(() => {
     load().catch(setError);
   }, [id, w.api]);
+  useEffect(() => {
+    if (!selectedRunID) {
+      setArtifacts([]);
+      setReports([]);
+      return;
+    }
+    let active = true;
+    Promise.all([
+      w.api.all(`/task-runs/${selectedRunID}/artifacts`),
+      w.api.all(`/task-runs/${selectedRunID}/reports`),
+    ])
+      .then(([a, p]) => {
+        if (!active) return;
+        setArtifacts(a);
+        setReports(p);
+      })
+      .catch((cause) => {
+        if (active) setError(cause);
+      });
+    return () => {
+      active = false;
+    };
+  }, [selectedRunID, runReloadTick, w.api]);
   async function refreshed() {
     await load();
     await w.refresh();
   }
-  const run = runs[0];
+  const latestRun = runs[0];
+  const run = runs.find((item) => item.id === selectedRunID) ?? latestRun;
   const canChange =
     task?.owner_user_id === w.me.id || w.roles.includes("ADMIN");
   useEffect(() => {
@@ -216,7 +254,11 @@ export function TaskDetail({
                 id={id}
                 task={task}
                 runs={runs}
+                assignments={assignments}
+                agents={agents}
                 dependencies={dependencies}
+                dependents={dependents}
+                drift={drift}
                 canChange={canChange}
                 editRepos={editRepos}
                 editVersions={editVersions}
@@ -224,16 +266,22 @@ export function TaskDetail({
                 setDependencySearch={setDependencySearch}
                 dependencyCandidates={dependencyCandidates}
                 refreshed={refreshed}
+                onOpenTask={onOpenTask}
+                onOpenSnapshot={setSnapshotID}
               />
               <TaskEvidencePanel
                 w={w}
                 id={id}
                 task={task}
+                runs={runs}
                 run={run}
+                selectedRunID={selectedRunID}
+                onSelectRun={setSelectedRunID}
                 artifacts={artifacts}
                 reviewDecision={reviewDecision}
                 setReviewDecision={setReviewDecision}
                 refreshed={refreshed}
+                onOpenSnapshot={setSnapshotID}
               />
               <TaskHistoryPanel
                 task={task}
@@ -248,6 +296,13 @@ export function TaskDetail({
           </>
         )}
       </div>
+      {snapshotID && (
+        <TaskSnapshotModal
+          w={w}
+          snapshotID={snapshotID}
+          close={() => setSnapshotID(undefined)}
+        />
+      )}
       {/* Advisory comments are a fixed block below the Tabs (O-W13), kept out of
           the status action area so they are never mistaken for a transition. */}
       {task && (

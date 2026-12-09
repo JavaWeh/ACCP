@@ -234,6 +234,71 @@ paths:
           application/json:
             schema:
               $ref: ./schemas/management.schema.json#/$defs/RegisterRepository
+  /projects/{id}/repositories/{rid}/changes:
+    post:
+      operationId: changeProjectRepository
+      tags:
+        - Identity
+      summary: Update repository metadata or rotate GitLab access token
+      description: Project ADMIN write requiring If-Match and Idempotency-Key. Updates default_branch or display_name, and optionally rotates a GitLab repository's encrypted read-only access token. Omitting access_token preserves the stored credential; provider_id and url are immutable, and tokens are never echoed.
+      x-accp-milestone: M10
+      x-accp-actors:
+        - HUMAN
+      security:
+        - HumanBearer: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: Project ID; requires ADMIN role.
+          schema:
+            type: string
+        - name: rid
+          in: path
+          required: true
+          description: Repository ID in this project.
+          schema:
+            type: string
+        - $ref: "#/components/parameters/IdempotencyKey"
+        - $ref: "#/components/parameters/IfMatch"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: ./schemas/management.schema.json#/$defs/RepositoryChange
+      responses:
+        "200":
+          description: Repository updated.
+          headers:
+            Idempotency-Replayed:
+              $ref: "#/components/headers/IdempotencyReplayed"
+            ETag:
+              description: Quoted incremented resource version.
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: ./schemas/domain.schema.json#/$defs/Repository
+        "400":
+          $ref: "#/components/responses/Problem"
+        "401":
+          $ref: "#/components/responses/Problem"
+        "403":
+          $ref: "#/components/responses/Problem"
+        "404":
+          $ref: "#/components/responses/Problem"
+        "409":
+          $ref: "#/components/responses/Problem"
+        "412":
+          $ref: "#/components/responses/Problem"
+        "422":
+          $ref: "#/components/responses/Problem"
+        "428":
+          $ref: "#/components/responses/Problem"
+        default:
+          $ref: "#/components/responses/Problem"
   /projects/{id}/repositories/{rid}/test-pull:
     post:
       operationId: testProjectRepositoryPull
@@ -587,6 +652,180 @@ paths:
           $ref: "#/components/responses/Problem"
         default:
           $ref: "#/components/responses/Problem"
+  /projects/{id}/webhooks/{wid}/deliveries:
+    get:
+      operationId: listProjectWebhookDeliveries
+      tags:
+        - Identity
+      summary: List outbound webhook deliveries newest-first
+      description: >
+        Project ADMIN inspects delivery attempts, HTTP status codes, classified
+        failure codes, and redacted payloads for a webhook endpoint (F15).
+      x-accp-milestone: M10
+      x-accp-actors:
+        - HUMAN
+      security:
+        - HumanBearer: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: Project ID; requires ADMIN membership.
+          schema:
+            type: string
+            minLength: 1
+        - name: wid
+          in: path
+          required: true
+          description: Webhook endpoint ID in this project.
+          schema:
+            type: string
+            minLength: 1
+        - name: cursor
+          in: query
+          schema:
+            type: string
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 50
+      responses:
+        "200":
+          description: Newest-first page of webhook delivery attempts.
+          content:
+            application/json:
+              schema:
+                $ref: ./schemas/management.schema.json#/$defs/WebhookDeliveryPage
+        "400":
+          $ref: "#/components/responses/Problem"
+        "401":
+          $ref: "#/components/responses/Problem"
+        "403":
+          $ref: "#/components/responses/Problem"
+        "404":
+          $ref: "#/components/responses/Problem"
+        default:
+          $ref: "#/components/responses/Problem"
+  /projects/{id}/webhooks/{wid}/deliveries/{did}/replay:
+    post:
+      operationId: replayProjectWebhookDelivery
+      tags:
+        - Identity
+      summary: Re-queue a failed or abandoned webhook delivery
+      description: >
+        Project ADMIN resets an undelivered webhook delivery so the worker retries
+        it immediately. Already delivered rows return 409 ALREADY_DELIVERED (F15).
+      x-accp-milestone: M10
+      x-accp-actors:
+        - HUMAN
+      security:
+        - HumanBearer: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: Project ID; requires ADMIN membership.
+          schema:
+            type: string
+            minLength: 1
+        - name: wid
+          in: path
+          required: true
+          description: Webhook endpoint ID in this project.
+          schema:
+            type: string
+            minLength: 1
+        - name: did
+          in: path
+          required: true
+          description: Webhook delivery ID.
+          schema:
+            type: string
+            minLength: 1
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: ./schemas/domain.schema.json#/$defs/Reason
+      responses:
+        "200":
+          description: Delivery reset to PENDING for worker retry.
+          headers:
+            Idempotency-Replayed:
+              $ref: "#/components/headers/IdempotencyReplayed"
+          content:
+            application/json:
+              schema:
+                $ref: ./schemas/management.schema.json#/$defs/WebhookDelivery
+        "400":
+          $ref: "#/components/responses/Problem"
+        "401":
+          $ref: "#/components/responses/Problem"
+        "403":
+          $ref: "#/components/responses/Problem"
+        "404":
+          $ref: "#/components/responses/Problem"
+        "409":
+          $ref: "#/components/responses/Problem"
+        default:
+          $ref: "#/components/responses/Problem"
+  /projects/{id}/webhooks/{wid}/test:
+    post:
+      operationId: testProjectWebhook
+      tags:
+        - Identity
+      summary: Send a signed redacted test ping to a webhook endpoint
+      description: >
+        Project ADMIN triggers one synthetic WEBHOOK_PING delivery using the same
+        allowlist, SSRF protection, and HMAC signature headers as normal events (F15).
+      x-accp-milestone: M10
+      x-accp-actors:
+        - HUMAN
+      security:
+        - HumanBearer: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: Project ID; requires ADMIN membership.
+          schema:
+            type: string
+            minLength: 1
+        - name: wid
+          in: path
+          required: true
+          description: Webhook endpoint ID in this project.
+          schema:
+            type: string
+            minLength: 1
+        - $ref: "#/components/parameters/IdempotencyKey"
+      responses:
+        "200":
+          description: Structured ping delivery outcome.
+          headers:
+            Idempotency-Replayed:
+              $ref: "#/components/headers/IdempotencyReplayed"
+          content:
+            application/json:
+              schema:
+                $ref: ./schemas/management.schema.json#/$defs/WebhookTestResult
+        "400":
+          $ref: "#/components/responses/Problem"
+        "401":
+          $ref: "#/components/responses/Problem"
+        "403":
+          $ref: "#/components/responses/Problem"
+        "404":
+          $ref: "#/components/responses/Problem"
+        "503":
+          $ref: "#/components/responses/Problem"
+        default:
+          $ref: "#/components/responses/Problem"
   /projects/{id}/tasks:
     post:
       operationId: createTask
@@ -831,6 +1070,44 @@ paths:
           $ref: "#/components/responses/Problem"
       x-accp-milestone: M1
       x-accp-required-scope: tasks:read
+  /tasks/{id}/context-drift:
+    get:
+      operationId: getTaskContextDrift
+      tags:
+        - Tasks
+      summary: Inspect whether pinned task Contexts have newer published versions
+      description: Read-only comparison between each ContextVersion pinned on the task and that Context's current published version (F13 / M07). Never mutates the task or any active Run snapshot.
+      x-accp-milestone: M10
+      x-accp-required-scope: tasks:read
+      x-accp-actors:
+        - HUMAN
+        - AGENT
+      security:
+        - HumanBearer: []
+        - AgentBearer: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: Task ID in an authorized project.
+          schema:
+            type: string
+            minLength: 1
+      responses:
+        "200":
+          description: Context drift report for this task.
+          content:
+            application/json:
+              schema:
+                $ref: ./schemas/domain.schema.json#/$defs/TaskContextDrift
+        "401":
+          $ref: "#/components/responses/Problem"
+        "403":
+          $ref: "#/components/responses/Problem"
+        "404":
+          $ref: "#/components/responses/Problem"
+        default:
+          $ref: "#/components/responses/Problem"
   /tasks/{id}/commands:
     post:
       operationId: commandTask
@@ -960,10 +1237,12 @@ paths:
       operationId: listComments
       tags: [Tasks]
       summary: List a task's advisory comments
-      description: Chronological (oldest-first) discussion thread for a task. Comments are advisory only and never change task, approval, Run or owner state. Any active project member may read the thread; a non-member is a 404.
-      x-accp-actors: [HUMAN]
+      description: Chronological (oldest-first) discussion thread for a task. Comments are advisory only and never change task, approval, Run or owner state. Any active project member or a scoped Agent Session (tasks:read) may read the thread; a non-member is a 404.
+      x-accp-actors: [HUMAN, AGENT]
       security:
         - HumanBearer: []
+        - AgentBearer: []
+      x-accp-required-scope: tasks:read
       parameters:
         - name: id
           in: path
@@ -1228,6 +1507,104 @@ paths:
         default:
           $ref: "#/components/responses/Problem"
       x-accp-required-scope: tasks:read
+  /tasks/{id}/dependents:
+    get:
+      operationId: listTaskDependents
+      tags:
+        - Tasks
+      summary: list Task Dependents
+      description: Implemented in M10. Lists downstream task dependencies waiting on this predecessor task, including resolved_artifact_id when satisfied.
+      x-accp-milestone: M10
+      x-accp-actors:
+        - HUMAN
+        - AGENT
+      security:
+        - HumanBearer: []
+        - AgentBearer: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: Predecessor task identifier.
+          schema: *a1
+        - name: cursor
+          in: query
+          schema:
+            type: string
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 50
+      responses:
+        "200":
+          description: Successful operation.
+          content:
+            application/json:
+              schema:
+                $ref: ./schemas/m2.schema.json#/$defs/TaskDependencyPage
+        "400":
+          $ref: "#/components/responses/Problem"
+        "401":
+          $ref: "#/components/responses/Problem"
+        "403":
+          $ref: "#/components/responses/Problem"
+        "404":
+          $ref: "#/components/responses/Problem"
+        default:
+          $ref: "#/components/responses/Problem"
+      x-accp-required-scope: tasks:read
+  /projects/{id}/dependencies:
+    get:
+      operationId: listProjectDependencies
+      tags:
+        - Tasks
+      summary: list Project Task Dependencies
+      description: Implemented in M10. Lists all task dependency edges in a project for read-only DAG visualization, including resolved_artifact_id when satisfied.
+      x-accp-milestone: M10
+      x-accp-actors:
+        - HUMAN
+        - AGENT
+      security:
+        - HumanBearer: []
+        - AgentBearer: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: Project identifier.
+          schema: *a1
+        - name: cursor
+          in: query
+          schema:
+            type: string
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 50
+      responses:
+        "200":
+          description: Successful operation.
+          content:
+            application/json:
+              schema:
+                $ref: ./schemas/m2.schema.json#/$defs/TaskDependencyPage
+        "400":
+          $ref: "#/components/responses/Problem"
+        "401":
+          $ref: "#/components/responses/Problem"
+        "403":
+          $ref: "#/components/responses/Problem"
+        "404":
+          $ref: "#/components/responses/Problem"
+        default:
+          $ref: "#/components/responses/Problem"
+      x-accp-required-scope: tasks:read
   /tasks/{id}/assignments:
     post:
       operationId: assignTask
@@ -1414,6 +1791,39 @@ paths:
           application/json:
             schema:
               $ref: ./schemas/m2.schema.json#/$defs/AgentRegistration
+  /agents/{id}/manifest:
+    get:
+      operationId: getAgentManifest
+      tags:
+        - Identity
+      summary: Export registered adapter manifest JSON
+      description: Implemented in M10. Returns the exact adapter manifest registered for an Agent so operators can copy or download manifest.json for ACCP_ADAPTER_MANIFEST without secrets.
+      x-accp-milestone: M10
+      x-accp-actors:
+        - HUMAN
+      security:
+        - HumanBearer: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: Registered Agent identifier.
+          schema: *a1
+      responses:
+        "200":
+          description: Registered adapter manifest JSON.
+          content:
+            application/json:
+              schema:
+                $ref: ./schemas/m2.schema.json#/$defs/Manifest
+        "401":
+          $ref: "#/components/responses/Problem"
+        "403":
+          $ref: "#/components/responses/Problem"
+        "404":
+          $ref: "#/components/responses/Problem"
+        default:
+          $ref: "#/components/responses/Problem"
   /agent-sessions:
     post:
       operationId: createAgentSession
@@ -2736,65 +3146,6 @@ paths:
             application/problem+json:
               schema:
                 $ref: ./schemas/domain.schema.json#/$defs/Problem
-  /approvals:
-    get:
-      operationId: listApprovals
-      tags:
-        - Governance
-      summary: List project approvals
-      description: Current project reviewer permissions control visible details.
-      x-accp-actors:
-        - HUMAN
-      security:
-        - HumanBearer: []
-      parameters:
-        - name: project_id
-          in: query
-          required: true
-          description: Project must be authorized by current identity.
-          schema:
-            type: string
-            minLength: 1
-        - name: cursor
-          in: query
-          required: false
-          description: Opaque continuation cursor.
-          schema:
-            type: string
-        - name: limit
-          in: query
-          required: false
-          description: Maximum page size.
-          schema:
-            type: integer
-            minimum: 1
-            maximum: 100
-            default: 50
-      responses:
-        "200":
-          description: Successful operation. Human ownership and resource scopes are validated by the server.
-          headers:
-            ETag:
-              description: Quoted resource version when returning a versioned entity.
-              schema:
-                type: string
-          content:
-            application/json:
-              schema:
-                $ref: ./schemas/domain.schema.json#/$defs/ApprovalPage
-        "400":
-          $ref: "#/components/responses/Problem"
-        "401":
-          $ref: "#/components/responses/Problem"
-        "403":
-          $ref: "#/components/responses/Problem"
-        "404":
-          $ref: "#/components/responses/Problem"
-        "409":
-          $ref: "#/components/responses/Problem"
-        default:
-          $ref: "#/components/responses/Problem"
-      x-accp-milestone: future
   /approvals/{id}:
     get:
       operationId: m3Readapprovalbinding
@@ -3157,65 +3508,6 @@ paths:
         default:
           $ref: "#/components/responses/Problem"
       x-accp-required-scope: events:read
-  /audit-records:
-    get:
-      operationId: listAuditRecords
-      tags:
-        - Governance
-      summary: Read responsibility and evidence trail
-      description: Humans with project audit access. Raw credentials and full sensitive Context bodies are never returned.
-      x-accp-actors:
-        - HUMAN
-      security:
-        - HumanBearer: []
-      parameters:
-        - name: project_id
-          in: query
-          required: true
-          description: Project must be authorized by current identity.
-          schema:
-            type: string
-            minLength: 1
-        - name: cursor
-          in: query
-          required: false
-          description: Opaque continuation cursor.
-          schema:
-            type: string
-        - name: limit
-          in: query
-          required: false
-          description: Maximum page size.
-          schema:
-            type: integer
-            minimum: 1
-            maximum: 100
-            default: 50
-      responses:
-        "200":
-          description: Successful operation. Human ownership and resource scopes are validated by the server.
-          headers:
-            ETag:
-              description: Quoted resource version when returning a versioned entity.
-              schema:
-                type: string
-          content:
-            application/json:
-              schema:
-                $ref: ./schemas/domain.schema.json#/$defs/AuditPage
-        "400":
-          $ref: "#/components/responses/Problem"
-        "401":
-          $ref: "#/components/responses/Problem"
-        "403":
-          $ref: "#/components/responses/Problem"
-        "404":
-          $ref: "#/components/responses/Problem"
-        "409":
-          $ref: "#/components/responses/Problem"
-        default:
-          $ref: "#/components/responses/Problem"
-      x-accp-milestone: future
   /me:
     get:
       operationId: getCurrentHuman
@@ -3331,6 +3623,7 @@ paths:
                             - APPROVAL_PENDING
                             - TASK_BLOCKED
                             - COMMENT_MENTION
+                            - CONTEXT_DRIFT
                         project_id:
                           type: string
                         project_name:

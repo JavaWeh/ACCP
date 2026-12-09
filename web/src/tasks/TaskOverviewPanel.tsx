@@ -3,6 +3,7 @@ import { Tabs } from "@heroui/react";
 import type { Doc } from "../api";
 import { short } from "../api";
 import type { Workspace } from "../main";
+import { TaskDriftBanner, type TaskContextDrift } from "./TaskDriftBanner";
 import {
   Input,
   Select,
@@ -10,6 +11,7 @@ import {
   Checkbox,
   Action,
   Badge,
+  Button,
   Field,
   Form,
   text,
@@ -20,7 +22,11 @@ export function TaskOverviewPanel({
   id,
   task,
   runs,
+  assignments,
+  agents,
   dependencies,
+  dependents,
+  drift,
   canChange,
   editRepos,
   editVersions,
@@ -28,12 +34,18 @@ export function TaskOverviewPanel({
   setDependencySearch,
   dependencyCandidates,
   refreshed,
+  onOpenTask,
+  onOpenSnapshot,
 }: {
   w: Workspace;
   id: string;
   task: Doc;
   runs: Doc[];
+  assignments: Doc[];
+  agents: Doc[];
   dependencies: Doc[];
+  dependents: Doc[];
+  drift?: TaskContextDrift;
   canChange: boolean;
   editRepos: Doc[];
   editVersions: Doc[];
@@ -41,10 +53,37 @@ export function TaskOverviewPanel({
   setDependencySearch: (value: string) => void;
   dependencyCandidates: Doc[];
   refreshed: () => Promise<void>;
+  onOpenTask?: (taskID: string) => void;
+  onOpenSnapshot: (snapshotID: string) => void;
 }) {
   const { translate, label } = useI18n();
+  const activeAssignment =
+    assignments.find((a) => a.active) ?? assignments[assignments.length - 1];
+  const editable =
+    canChange &&
+    !task.archived &&
+    ["DRAFT", "READY", "BLOCKED"].includes(task.status);
+  const targetLabel = (target: Doc | undefined) => {
+    if (!target) return "";
+    if (target.agent_id) {
+      const matched = agents.find((a) => a.id === target.agent_id);
+      return matched
+        ? `${matched.client_name || matched.adapter_id || matched.id} (${short(matched.id)})`
+        : String(target.agent_id);
+    }
+    return translate("通用队列 ({queue})", {
+      queue: String(target.capability_queue || "general"),
+    });
+  };
   return (
     <Tabs.Panel id="overview">
+      <TaskDriftBanner
+        w={w}
+        task={task}
+        drift={drift}
+        canChange={canChange}
+        refreshed={refreshed}
+      />
       {canChange &&
         !task.archived &&
         ["DRAFT", "READY", "BLOCKED"].includes(task.status) && (
@@ -184,6 +223,67 @@ export function TaskOverviewPanel({
           </li>
         ))}
       </ul>
+      <h3>{translate("执行目标")}</h3>
+      {activeAssignment ? (
+        <div className="record-row">
+          <span>
+            <strong>{targetLabel(activeAssignment.target)}</strong>
+            <small>
+              {translate("分配人：{user}", {
+                user:
+                  w.members.find(
+                    (m) => m.id === activeAssignment.assigned_by_user_id,
+                  )?.display_name || activeAssignment.assigned_by_user_id,
+              })}
+            </small>
+          </span>
+        </div>
+      ) : (
+        <p className="text-sm leading-6 text-slate-600">
+          {translate("尚未分配执行目标；提交执行时默认分配至 general 队列。")}
+        </p>
+      )}
+      {editable && (
+        <details className="mb-4">
+          <summary>{translate("分配执行目标")}</summary>
+          <Form
+            submit={translate("保存分配")}
+            action={async (data) => {
+              const choice = text(data, "target");
+              const target = choice.startsWith("agent:")
+                ? { agent_id: choice.slice("agent:".length) }
+                : { capability_queue: "general" };
+              const current = await w.api.call(`/tasks/${id}`);
+              await w.api.call(
+                `/tasks/${id}/assignments`,
+                { target },
+                current.version,
+              );
+              await refreshed();
+            }}
+          >
+            <Field label={translate("选择执行目标")}>
+              <Select
+                name="target"
+                defaultValue={
+                  activeAssignment?.target?.agent_id
+                    ? `agent:${activeAssignment.target.agent_id}`
+                    : "queue:general"
+                }
+              >
+                <option value="queue:general">
+                  {translate("通用队列 ({queue})", { queue: "general" })}
+                </option>
+                {agents.map((a) => (
+                  <option key={a.id} value={`agent:${a.id}`}>
+                    {a.client_name || a.adapter_id || a.id} ({short(a.id)})
+                  </option>
+                ))}
+              </Select>
+            </Field>
+          </Form>
+        </details>
+      )}
       <h3>{translate("执行记录")}</h3>
       {!runs.length ? (
         <p className="text-sm leading-6 text-slate-600">
@@ -198,31 +298,121 @@ export function TaskOverviewPanel({
                 {short(r.id)} · {r.agent_id}
               </small>
             </span>
-            <Badge value={r.status} />
+            <div className="flex flex-wrap items-center gap-2">
+              {r.context_snapshot_id && (
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  onPress={() => onOpenSnapshot(String(r.context_snapshot_id))}
+                >
+                  {translate("查看冻结快照")}
+                </Button>
+              )}
+              <Badge value={r.status} />
+            </div>
           </div>
         ))
       )}
       <h3>{translate("任务依赖")}</h3>
       {dependencies.length ? (
-        dependencies.map((d) => (
-          <div key={d.id} className="record-row">
-            <span>
-              {w.tasks.find((t) => t.id === d.predecessor_task_id)?.title ||
-                d.predecessor_task_id}
-              <small>
-                {d.condition.kind === "TASK_DONE"
-                  ? translate("等待前置任务完成")
-                  : translate("等待 {kind} 获得接受", {
-                      kind: label(d.condition.artifact_kind),
-                    })}
-              </small>
-            </span>
-          </div>
-        ))
+        dependencies.map((d) => {
+          const pred = w.tasks.find((t) => t.id === d.predecessor_task_id);
+          return (
+            <div key={d.id} className="record-row flex-wrap">
+              <span>
+                {onOpenTask ? (
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    className="h-auto p-0 font-semibold text-indigo-700"
+                    onPress={() => onOpenTask(String(d.predecessor_task_id))}
+                  >
+                    {pred?.title || d.predecessor_task_id}
+                  </Button>
+                ) : (
+                  pred?.title || d.predecessor_task_id
+                )}
+                <small>
+                  {d.condition.kind === "TASK_DONE"
+                    ? translate("等待前置任务完成")
+                    : translate("等待 {kind} 获得接受", {
+                        kind: label(d.condition.artifact_kind),
+                      })}
+                  {d.resolved_artifact_id
+                    ? ` · ${translate("已解析成果：{id}", { id: short(d.resolved_artifact_id) })}`
+                    : ""}
+                </small>
+              </span>
+              <div className="flex flex-wrap items-center gap-2">
+                {pred?.status && <Badge value={pred.status} />}
+                {editable && (
+                  <details>
+                    <summary className="text-xs text-rose-700">
+                      {translate("移除依赖")}
+                    </summary>
+                    <Form
+                      submit={translate("确认移除")}
+                      action={async (data) => {
+                        const current = await w.api.call(`/tasks/${id}`);
+                        await w.api.call(
+                          `/tasks/${id}/dependencies/${d.id}/remove`,
+                          { reason: text(data, "reason") },
+                          current.version,
+                        );
+                        await refreshed();
+                      }}
+                    >
+                      <Field label={translate("移除原因")}>
+                        <Input name="reason" required />
+                      </Field>
+                    </Form>
+                  </details>
+                )}
+              </div>
+            </div>
+          );
+        })
       ) : (
         <p className="text-sm leading-6 text-slate-600">
           {translate("无前置任务依赖。")}
         </p>
+      )}
+      {dependents.length > 0 && (
+        <>
+          <h3>{translate("后续任务（等待本任务）")}</h3>
+          {dependents.map((d) => {
+            const succ = w.tasks.find((t) => t.id === d.successor_task_id);
+            return (
+              <div key={d.id} className="record-row">
+                <span>
+                  {onOpenTask ? (
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      className="h-auto p-0 font-semibold text-indigo-700"
+                      onPress={() => onOpenTask(String(d.successor_task_id))}
+                    >
+                      {succ?.title || d.successor_task_id}
+                    </Button>
+                  ) : (
+                    succ?.title || d.successor_task_id
+                  )}
+                  <small>
+                    {d.condition.kind === "TASK_DONE"
+                      ? translate("等待本任务完成")
+                      : translate("等待 {kind} 获得接受", {
+                          kind: label(d.condition.artifact_kind),
+                        })}
+                    {d.resolved_artifact_id
+                      ? ` · ${translate("已解析成果：{id}", { id: short(d.resolved_artifact_id) })}`
+                      : ""}
+                  </small>
+                </span>
+                {succ?.status && <Badge value={succ.status} />}
+              </div>
+            );
+          })}
+        </>
       )}
       {canChange && ["DRAFT", "READY", "BLOCKED"].includes(task.status) && (
         <details>

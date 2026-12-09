@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 import { ApiError, type API, type Doc } from "./api";
 import { normalizeRepository, type GitProvider } from "./gitProviders";
 import { useI18n } from "./i18n";
+import { RepositoryEditModal } from "./RepositoryEditModal";
 import {
   Button,
   Empty,
@@ -51,6 +52,7 @@ export function RepositoriesPanel({
   const [error, setError] = useState<unknown>();
   const [status, setStatus] = useState("");
   const [registering, setRegistering] = useState(false);
+  const [editing, setEditing] = useState<Doc>();
   const [provider, setProvider] = useState<GitProvider>("github");
   const [urlError, setUrlError] = useState("");
   const [existsError, setExistsError] = useState(false);
@@ -161,7 +163,7 @@ export function RepositoriesPanel({
                 <p className="text-sm text-slate-600">
                   {translate("默认分支")}: {repo.default_branch}
                 </p>
-                <div className="mt-2">
+                <div className="mt-2 flex flex-wrap gap-2">
                   <Button
                     variant="tertiary"
                     size="sm"
@@ -169,6 +171,13 @@ export function RepositoriesPanel({
                     onPress={() => testPull(repo)}
                   >
                     {translate("试拉（只读）")}
+                  </Button>
+                  <Button
+                    variant="tertiary"
+                    size="sm"
+                    onPress={() => setEditing(repo)}
+                  >
+                    {translate("编辑 / 轮换令牌")}
                   </Button>
                 </div>
                 {state?.busy && (
@@ -216,6 +225,19 @@ export function RepositoriesPanel({
           })
         )}
       </Card>
+      {editing && (
+        <RepositoryEditModal
+          api={api}
+          project={project}
+          repo={editing}
+          close={() => setEditing(undefined)}
+          onSaved={async (message) => {
+            setStatus(message);
+            await refresh();
+            await reload();
+          }}
+        />
+      )}
       {registering && (
         <Modal title={translate("登记仓库")} close={closeModal}>
           {existsError && (

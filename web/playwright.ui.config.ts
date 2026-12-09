@@ -16,6 +16,7 @@ export default defineConfig({
     "toolTimeline.spec.ts",
     "savedViews.spec.ts",
     "interactions.spec.ts",
+    "dagModel.spec.ts",
   ],
   timeout: 30000,
   workers: 1,

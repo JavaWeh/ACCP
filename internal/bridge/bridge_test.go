@@ -104,3 +104,59 @@ func TestMCPLeaseLifecycleAndManualMode(t *testing.T) {
 		})
 	}
 }
+
+func TestMCPReadOnlyToolsTasksDependenciesComments(t *testing.T) {
+	var seen []string
+	httpServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		seen = append(seen, r.Method+" "+r.URL.RequestURI())
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(200)
+		_ = json.NewEncoder(w).Encode(map[string]any{"items": []any{}, "next_cursor": nil})
+	}))
+	defer httpServer.Close()
+
+	c, err := client.New(httpServer.URL, "accp_s_synthetic_test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	st, ct := mcp.NewInMemoryTransports()
+	ss, err := New(c).Connect(ctx, st, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ss.Close()
+	cs, err := mcp.NewClient(&mcp.Implementation{Name: "read-tools-test", Version: "test"}, nil).Connect(ctx, ct, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer cs.Close()
+
+	for _, call := range []struct {
+		name string
+		args map[string]any
+	}{
+		{"accp_tasks", map[string]any{"project_id": "proj_1", "status": "READY", "cursor": "cur_1"}},
+		{"accp_dependencies", map[string]any{"id": "task_1", "cursor": "cur_2"}},
+		{"accp_comments", map[string]any{"id": "task_1", "cursor": "cur_3"}},
+	} {
+		res, err := cs.CallTool(ctx, &mcp.CallToolParams{Name: call.name, Arguments: call.args})
+		if err != nil || res.IsError {
+			t.Fatalf("%s failed: %v %+v", call.name, err, res)
+		}
+	}
+	// Reject invalid project_id on accp_tasks.
+	if res, err := cs.CallTool(ctx, &mcp.CallToolParams{Name: "accp_tasks", Arguments: map[string]any{"project_id": "../bad"}}); err == nil && !res.IsError {
+		t.Fatal("expected invalid project_id rejection")
+	}
+
+	want := []string{
+		"GET /api/v1/projects/proj_1/tasks?cursor=cur_1&status=READY",
+		"GET /api/v1/tasks/task_1/dependencies?cursor=cur_2",
+		"GET /api/v1/tasks/task_1/comments?cursor=cur_3",
+	}
+	if strings.Join(seen, "|") != strings.Join(want, "|") {
+		t.Fatalf("unexpected requests:\n got: %v\nwant: %v", seen, want)
+	}
+}

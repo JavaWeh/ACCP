@@ -4,12 +4,14 @@ package observability
 import (
 	"context"
 	"fmt"
-	"github.com/jackc/pgx/v5/pgxpool"
 	"net/http"
 	"sort"
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/JavaWeh/ACCP/internal/pgnotify"
+	"github.com/jackc/pgx/v5/pgxpool"
 )
 
 var boundaries = []float64{.01, .05, .1, .25, .5, 1, 2.5, 5, 15}
@@ -121,18 +123,35 @@ func (m *Metrics) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		{"operations_unknown", `SELECT count(*) FROM tool_invocations WHERE status='UNKNOWN'`},
 		{"maintenance", `SELECT maintenance::int FROM runtime_state WHERE id='default'`},
 		{"recovery_pending", `SELECT count(*) FROM recovery_items WHERE resolved_at IS NULL`},
+		{"webhooks_pending", `SELECT count(*) FROM webhook_deliveries WHERE delivered_at IS NULL AND abandoned_at IS NULL`},
+		{"webhooks_abandoned", `SELECT count(*) FROM webhook_deliveries WHERE delivered_at IS NULL AND abandoned_at IS NOT NULL`},
 	}
 	healthy := 1
-	for _, metric := range metrics {
-		var v float64
-		if err := m.pool.QueryRow(ctx, metric.query).Scan(&v); err != nil {
-			healthy = 0
-			continue
+	if m.pool == nil {
+		healthy = 0
+	} else {
+		for _, metric := range metrics {
+			var v float64
+			if err := m.pool.QueryRow(ctx, metric.query).Scan(&v); err != nil {
+				healthy = 0
+				continue
+			}
+			fmt.Fprintf(&b, "# TYPE accp_%s gauge\naccp_%s %g\n", metric.name, metric.name, v)
 		}
-		fmt.Fprintf(&b, "# TYPE accp_%s gauge\naccp_%s %g\n", metric.name, metric.name, v)
 	}
 	fmt.Fprintf(&b, "# TYPE accp_database_up gauge\naccp_database_up %d\n", healthy)
-	stats := m.pool.Stat()
-	fmt.Fprintf(&b, "accp_database_pool_acquired %d\naccp_database_pool_max %d\n", stats.AcquiredConns(), stats.MaxConns())
+	if m.pool != nil {
+		stats := m.pool.Stat()
+		fmt.Fprintf(&b, "# TYPE accp_database_pool_acquired gauge\naccp_database_pool_acquired %d\n", stats.AcquiredConns())
+		fmt.Fprintf(&b, "# TYPE accp_database_pool_idle gauge\naccp_database_pool_idle %d\n", stats.IdleConns())
+		fmt.Fprintf(&b, "# TYPE accp_database_pool_total gauge\naccp_database_pool_total %d\n", stats.TotalConns())
+		fmt.Fprintf(&b, "# TYPE accp_database_pool_max gauge\naccp_database_pool_max %d\n", stats.MaxConns())
+		fmt.Fprintf(&b, "# TYPE accp_database_pool_empty_acquire_total counter\naccp_database_pool_empty_acquire_total %d\n", stats.EmptyAcquireCount())
+		fmt.Fprintf(&b, "# TYPE accp_database_pool_canceled_acquire_total counter\naccp_database_pool_canceled_acquire_total %d\n", stats.CanceledAcquireCount())
+		fmt.Fprintf(&b, "# TYPE accp_database_pool_acquire_duration_seconds_total counter\naccp_database_pool_acquire_duration_seconds_total %g\n", stats.AcquireDuration().Seconds())
+	}
+	pgStats := pgnotify.Stats()
+	fmt.Fprintf(&b, "# TYPE accp_pgnotify_connected gauge\naccp_pgnotify_connected %d\n", pgStats.Connected)
+	fmt.Fprintf(&b, "# TYPE accp_pgnotify_reconnects_total counter\naccp_pgnotify_reconnects_total %d\n", pgStats.Reconnects)
 	fmt.Fprint(w, b.String())
 }

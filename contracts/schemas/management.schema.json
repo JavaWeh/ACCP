@@ -211,6 +211,34 @@
       ],
       "additionalProperties": false
     },
+    "RepositoryChange": {
+      "type": "object",
+      "properties": {
+        "default_branch": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "display_name": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "access_token": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 4096
+        },
+        "reason": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 2000
+        }
+      },
+      "required": [
+        "reason"
+      ],
+      "additionalProperties": false
+    },
     "TestPull": {
       "type": "object",
       "properties": {
@@ -401,8 +429,11 @@
     "WebhookEventType": {
       "enum": [
         "REVIEW_REQUIRED",
+        "APPROVAL_REQUESTED",
         "APPROVAL_DECIDED",
-        "TASK_BLOCKED"
+        "TASK_BLOCKED",
+        "TASK_COMPLETED",
+        "CONTEXT_PUBLISHED"
       ]
     },
     "CreateWebhook": {
@@ -557,6 +588,138 @@
       },
       "required": [
         "items"
+      ],
+      "additionalProperties": false
+    },
+    "WebhookDelivery": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^[a-zA-Z][a-zA-Z0-9_.:-]{1,127}$"
+        },
+        "endpoint_id": {
+          "type": "string",
+          "pattern": "^[a-zA-Z][a-zA-Z0-9_.:-]{1,127}$"
+        },
+        "event_id": {
+          "type": "string",
+          "pattern": "^[a-zA-Z][a-zA-Z0-9_.:-]{1,127}$"
+        },
+        "event_sequence": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "event_type": {
+          "$ref": "#/$defs/WebhookEventType"
+        },
+        "status": {
+          "enum": [
+            "PENDING",
+            "DELIVERED",
+            "ABANDONED"
+          ]
+        },
+        "attempts": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "next_attempt_at": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "delivered_at": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "abandoned_at": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "last_status": {
+          "type": "integer"
+        },
+        "last_error_code": {
+          "type": "string",
+          "minLength": 1
+        },
+        "created_at": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "payload": {
+          "type": "object",
+          "additionalProperties": true
+        }
+      },
+      "required": [
+        "id",
+        "endpoint_id",
+        "event_id",
+        "event_sequence",
+        "event_type",
+        "status",
+        "attempts",
+        "next_attempt_at",
+        "created_at",
+        "payload"
+      ],
+      "additionalProperties": false
+    },
+    "WebhookDeliveryPage": {
+      "type": "object",
+      "properties": {
+        "items": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/WebhookDelivery"
+          }
+        },
+        "next_cursor": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "items"
+      ],
+      "additionalProperties": false
+    },
+    "WebhookTestResult": {
+      "type": "object",
+      "properties": {
+        "ok": {
+          "type": "boolean"
+        },
+        "delivery_id": {
+          "type": "string",
+          "pattern": "^[a-zA-Z][a-zA-Z0-9_.:-]{1,127}$"
+        },
+        "status": {
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "error_code": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "duration_ms": {
+          "type": "integer",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "ok",
+        "delivery_id",
+        "status",
+        "error_code",
+        "duration_ms"
       ],
       "additionalProperties": false
     }

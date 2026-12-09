@@ -47,8 +47,8 @@ func TestM2BridgeRealStdioTransport(t *testing.T) {
 	}
 	defer session.Close()
 	tools, err := session.ListTools(ctx, &mcp.ListToolsParams{})
-	if err != nil || len(tools.Tools) != 11 {
-		t.Fatal("tool negotiation failed", err)
+	if err != nil || len(tools.Tools) != 14 {
+		t.Fatalf("tool negotiation failed: count=%d err=%v", len(tools.Tools), err)
 	}
 	call := func(name string, input Object) Object {
 		t.Helper()
@@ -69,6 +69,15 @@ func TestM2BridgeRealStdioTransport(t *testing.T) {
 	result := call("accp_task", Object{"id": task["id"]})
 	if result["owner_user_id"] != "user_bob" {
 		t.Fatal("stdio did not read real Task")
+	}
+	if _, ok := call("accp_tasks", Object{"project_id": "project_demo"})["items"].([]any); !ok {
+		t.Fatal("stdio accp_tasks did not return items list")
+	}
+	if _, ok := call("accp_dependencies", Object{"id": task["id"]})["items"].([]any); !ok {
+		t.Fatal("stdio accp_dependencies did not return items list")
+	}
+	if _, ok := call("accp_comments", Object{"id": task["id"]})["items"].([]any); !ok {
+		t.Fatal("stdio accp_comments did not return items list")
 	}
 	claim := call("accp_claim", Object{"idempotency_key": newID("key"), "body": Object{"project_id": "project_demo", "task_id": task["id"], "base_revision": strings.Repeat("a", 40)}})
 	run := claim["run"].(map[string]any)
