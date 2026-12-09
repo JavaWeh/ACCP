@@ -115,14 +115,29 @@ func (g *GitLab) project(repositoryURL string) (string, error) {
 }
 
 func (g *GitLab) request(ctx context.Context, path string) ([]byte, int, error) {
-	req, e := http.NewRequestWithContext(ctx, "GET", g.base()+path, nil)
+	return g.requestMethod(ctx, "GET", path, nil)
+}
+
+func (g *GitLab) requestMethod(ctx context.Context, method, path string, body any) ([]byte, int, error) {
+	var reader io.Reader
+	if body != nil {
+		data, e := json.Marshal(body)
+		if e != nil {
+			return nil, 0, e
+		}
+		reader = bytes.NewReader(data)
+	}
+	req, e := http.NewRequestWithContext(ctx, method, g.base()+path, reader)
 	if e != nil {
 		return nil, 0, e
 	}
 	req.Header.Set("Accept", "application/json")
 	req.Header.Set("User-Agent", "ACCP-GitProvider")
-	// A GitLab personal or project access token authenticates read-only calls
-	// via PRIVATE-TOKEN; it is only ever sent to the configured host.
+	if body != nil {
+		req.Header.Set("Content-Type", "application/json")
+	}
+	// A GitLab personal or project access token authenticates calls via
+	// PRIVATE-TOKEN; it is only ever sent to the configured host.
 	if g.Token != "" {
 		req.Header.Set("PRIVATE-TOKEN", g.Token)
 	}
@@ -349,4 +364,55 @@ func GitLabSourcePath(raw, repositoryURL, branch string) (string, error) {
 		return "", errors.New("encoded Git source paths are not supported")
 	}
 	return path, nil
+}
+
+// Merge merges a GitLab merge request using GitLab's atomic head-SHA
+// precondition (the "sha" field rejects the merge with 409 if the MR head
+// changed after approval). Unknown transport outcomes must be reconciled via
+// MergeStatus before retrying.
+func (g *GitLab) Merge(ctx context.Context, repositoryURL string, number int, sha string) (map[string]any, error) {
+	project, e := g.project(repositoryURL)
+	if e != nil || number < 1 || !revisionPattern.MatchString(sha) {
+		return nil, errors.New("invalid merge target")
+	}
+	b, status, e := g.requestMethod(ctx, "PUT", fmt.Sprintf("/projects/%s/merge_requests/%d/merge", project, number), map[string]any{"sha": sha, "squash": true})
+	if e != nil {
+		return nil, e
+	}
+	var result map[string]any
+	if json.Unmarshal(b, &result) != nil {
+		return nil, errors.New("unknown merge response")
+	}
+	if status != 200 || result["state"] != "merged" {
+		return nil, fmt.Errorf("merge refused: HTTP %d", status)
+	}
+	commitSHA, _ := result["merge_commit_sha"].(string)
+	if commitSHA == "" {
+		commitSHA, _ = result["squash_commit_sha"].(string)
+	}
+	if commitSHA == "" {
+		commitSHA, _ = result["sha"].(string)
+	}
+	return map[string]any{"merged": true, "commit_sha": commitSHA}, nil
+}
+
+// MergeStatus verifies whether an approved GitLab merge request was merged at
+// the exact approved head SHA so UNKNOWN gateway outcomes can be reconciled
+// without re-issuing the merge.
+func (g *GitLab) MergeStatus(ctx context.Context, repositoryURL string, number int, sha string) (map[string]any, error) {
+	project, e := g.project(repositoryURL)
+	if e != nil || number < 1 || !revisionPattern.MatchString(sha) {
+		return nil, errors.New("invalid merge target")
+	}
+	head, merged, e := g.mergeRequest(ctx, project, number)
+	if e != nil {
+		return nil, e
+	}
+	if head != sha {
+		return nil, errors.New("merge request head changed; cannot reconcile approved commit")
+	}
+	if !merged {
+		return nil, errors.New("merge not confirmed; retain UNKNOWN")
+	}
+	return map[string]any{"merged": true, "head_sha": head}, nil
 }

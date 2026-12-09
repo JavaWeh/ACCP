@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import type { Workspace } from "../main";
 import type { Doc } from "../api";
 import { lineDiff } from "../diff";
+import { buildGitSourceURI } from "../gitProviders";
 import {
   Button,
   Input,
@@ -99,7 +100,12 @@ export function Contexts({ w }: { w: Workspace }) {
       type: text(data, "type"),
       source: {
         kind: "GIT",
-        canonical_uri: `${repository.url}/blob/${repository.default_branch}/${path}`,
+        canonical_uri: buildGitSourceURI(
+          repository.provider_id,
+          repository.url,
+          repository.default_branch,
+          path,
+        ),
       },
     });
     await w.refresh();

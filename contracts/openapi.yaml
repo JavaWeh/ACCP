@@ -234,6 +234,71 @@ paths:
           application/json:
             schema:
               $ref: ./schemas/management.schema.json#/$defs/RegisterRepository
+  /projects/{id}/repositories/{rid}/changes:
+    post:
+      operationId: changeProjectRepository
+      tags:
+        - Identity
+      summary: Update repository metadata or rotate GitLab access token
+      description: Project ADMIN write requiring If-Match and Idempotency-Key. Updates default_branch or display_name, and optionally rotates a GitLab repository's encrypted read-only access token. Omitting access_token preserves the stored credential; provider_id and url are immutable, and tokens are never echoed.
+      x-accp-milestone: M10
+      x-accp-actors:
+        - HUMAN
+      security:
+        - HumanBearer: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: Project ID; requires ADMIN role.
+          schema:
+            type: string
+        - name: rid
+          in: path
+          required: true
+          description: Repository ID in this project.
+          schema:
+            type: string
+        - $ref: "#/components/parameters/IdempotencyKey"
+        - $ref: "#/components/parameters/IfMatch"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: ./schemas/management.schema.json#/$defs/RepositoryChange
+      responses:
+        "200":
+          description: Repository updated.
+          headers:
+            Idempotency-Replayed:
+              $ref: "#/components/headers/IdempotencyReplayed"
+            ETag:
+              description: Quoted incremented resource version.
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: ./schemas/domain.schema.json#/$defs/Repository
+        "400":
+          $ref: "#/components/responses/Problem"
+        "401":
+          $ref: "#/components/responses/Problem"
+        "403":
+          $ref: "#/components/responses/Problem"
+        "404":
+          $ref: "#/components/responses/Problem"
+        "409":
+          $ref: "#/components/responses/Problem"
+        "412":
+          $ref: "#/components/responses/Problem"
+        "422":
+          $ref: "#/components/responses/Problem"
+        "428":
+          $ref: "#/components/responses/Problem"
+        default:
+          $ref: "#/components/responses/Problem"
   /projects/{id}/repositories/{rid}/test-pull:
     post:
       operationId: testProjectRepositoryPull

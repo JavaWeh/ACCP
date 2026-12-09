@@ -252,3 +252,50 @@ func TestGitLabSourcePathValidation(t *testing.T) {
 		}
 	}
 }
+
+func TestGitLabMergeAndMergeStatus(t *testing.T) {
+	sha := strings.Repeat("d", 40)
+	mergedSHA := strings.Repeat("e", 40)
+	var sawPut bool
+	client := &http.Client{Transport: testTransport(func(r *http.Request) (*http.Response, error) {
+		if r.URL.Host != "gitlab.com" || r.Header.Get("PRIVATE-TOKEN") != "glpat-merge" {
+			t.Fatalf("unexpected request host=%s token=%q", r.URL.Host, r.Header.Get("PRIVATE-TOKEN"))
+		}
+		if r.Header.Get("Authorization") != "" {
+			t.Fatal("token leaked into Authorization header")
+		}
+		if r.Method == "PUT" && strings.HasSuffix(r.URL.EscapedPath(), "/merge_requests/12/merge") {
+			sawPut = true
+			body, _ := io.ReadAll(r.Body)
+			if !strings.Contains(string(body), sha) {
+				t.Fatalf("merge body missing atomic sha precondition: %s", string(body))
+			}
+			return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(fmt.Sprintf(`{"state":"merged","merge_commit_sha":%q}`, mergedSHA))), Header: http.Header{}}, nil
+		}
+		if r.Method == "GET" && strings.HasSuffix(r.URL.EscapedPath(), "/merge_requests/12") {
+			return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(fmt.Sprintf(`{"state":"merged","diff_refs":{"head_sha":%q}}`, sha))), Header: http.Header{}}, nil
+		}
+		if r.Method == "GET" && strings.HasSuffix(r.URL.EscapedPath(), "/merge_requests/13") {
+			return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(fmt.Sprintf(`{"state":"opened","diff_refs":{"head_sha":%q}}`, sha))), Header: http.Header{}}, nil
+		}
+		return &http.Response{StatusCode: 409, Body: io.NopCloser(strings.NewReader(`{"message":"SHA does not match HEAD"}`)), Header: http.Header{}}, nil
+	})}
+	g := &GitLab{Host: "gitlab.com", Token: "glpat-merge", Client: client}
+	res, err := g.Merge(context.Background(), "https://gitlab.com/group/repo", 12, sha)
+	if err != nil || !sawPut || res["merged"] != true || res["commit_sha"] != mergedSHA {
+		t.Fatalf("Merge=%v err=%v sawPut=%v", res, err, sawPut)
+	}
+	if _, err = g.Merge(context.Background(), "https://gitlab.com/group/repo", 99, sha); err == nil || strings.Contains(err.Error(), "glpat-merge") {
+		t.Fatalf("expected 409 merge refusal without token leak, got %v", err)
+	}
+	status, err := g.MergeStatus(context.Background(), "https://gitlab.com/group/repo", 12, sha)
+	if err != nil || status["merged"] != true || status["head_sha"] != sha {
+		t.Fatalf("MergeStatus=%v err=%v", status, err)
+	}
+	if _, err = g.MergeStatus(context.Background(), "https://gitlab.com/group/repo", 13, sha); err == nil {
+		t.Fatal("open MR should retain UNKNOWN")
+	}
+	if _, err = g.MergeStatus(context.Background(), "https://gitlab.com/group/repo", 12, strings.Repeat("f", 40)); err == nil {
+		t.Fatal("changed head SHA should fail reconciliation")
+	}
+}

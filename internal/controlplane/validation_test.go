@@ -64,6 +64,9 @@ func TestRequestSchemasGuardRecentSurfaces(t *testing.T) {
 		{"register repo valid", "ManagementRegisterRepository", `{"url":"https://github.com/example/repo","default_branch":"main","reason":"src"}`, true},
 		{"register repo missing branch", "ManagementRegisterRepository", `{"url":"https://github.com/example/repo","reason":"src"}`, false},
 		{"register repo missing reason", "ManagementRegisterRepository", `{"url":"https://github.com/example/repo","default_branch":"main"}`, false},
+		{"change repo valid", "ManagementRepositoryChange", `{"default_branch":"develop","display_name":"Orders","access_token":"glpat-x","reason":"rotate"}`, true},
+		{"change repo url rejected", "ManagementRepositoryChange", `{"url":"https://gitlab.com/a/b","reason":"hijack"}`, false},
+		{"change repo missing reason", "ManagementRepositoryChange", `{"default_branch":"develop"}`, false},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {

@@ -22,6 +22,7 @@ type requiredPrivilege struct {
 var requiredPrivileges = []requiredPrivilege{
 	{role: "accp_api", relation: "accp.task_contexts", privilege: "DELETE"},
 	{role: "accp_api", relation: "accp.human_users", privilege: "UPDATE", column: "active"},
+	{role: "accp_api", relation: "accp.repositories", privilege: "UPDATE"},
 }
 
 const grantsFixCommand = "docker compose -f deploy/production/compose.yaml run --rm grants  # applies deploy/production/grants.sql"

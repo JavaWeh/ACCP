@@ -601,6 +601,20 @@
       "valid": true
     },
     {
+      "file": "valid/management-RepositoryChange.json",
+      "schema": "https://accp.example/schemas/v0.4/management.schema.json#/$defs/RepositoryChange",
+      "valid": true
+    },
+    {
+      "file": "invalid/management-repository-change-url.json",
+      "schema": "https://accp.example/schemas/v0.4/management.schema.json#/$defs/RepositoryChange",
+      "valid": false,
+      "expected_error": {
+        "keyword": "additionalProperties",
+        "additionalProperty": "url"
+      }
+    },
+    {
       "file": "invalid/management-agent-role.json",
       "schema": "https://accp.example/schemas/v0.4/management.schema.json#/$defs/AddMember",
       "valid": false,

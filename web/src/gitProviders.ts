@@ -50,3 +50,20 @@ export function normalizeRepository(
     ? normalizeGitLabUrl(raw)
     : normalizeRepositoryUrl(raw);
 }
+
+/**
+ * Build the provider-correct canonical blob URL for a Git-backed Context
+ * inside a registered repository's default branch. GitLab requires "/-/blob/",
+ * while GitHub uses "/blob/".
+ */
+export function buildGitSourceURI(
+  provider: string | undefined,
+  repositoryUrl: string,
+  defaultBranch: string,
+  filePath: string,
+): string {
+  const base = repositoryUrl.replace(/\/+$/, "");
+  const cleanPath = filePath.replace(/^\/+/, "");
+  const blobPrefix = provider === "gitlab" ? "/-/blob/" : "/blob/";
+  return `${base}${blobPrefix}${defaultBranch}/${cleanPath}`;
+}

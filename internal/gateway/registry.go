@@ -24,6 +24,7 @@ type Backend struct {
 	ProjectID     string         `json:"project_id"`
 	ResourceID    string         `json:"resource_id"`
 	Kind          string         `json:"kind"`
+	Provider      string         `json:"provider,omitempty"`
 	Version       string         `json:"version"`
 	Endpoint      string         `json:"endpoint,omitempty"`
 	ToolName      string         `json:"tool_name,omitempty"`
@@ -38,6 +39,7 @@ type Backend struct {
 type Registry struct {
 	Backends        map[string]*Backend
 	GitHub          *gitprovider.GitHub
+	GitLabClient    *http.Client
 	ExecuteOverride func(context.Context, *Backend, map[string]any, string, string) (map[string]any, error)
 }
 
@@ -67,8 +69,20 @@ func Load(path string, development bool) (*Registry, error) {
 			return nil, errors.New("tool IDs, project, resource and version must be explicit and unique")
 		}
 		if b.Kind == "git.merge" {
-			if _, e = gitprovider.Repository(b.RepositoryURL); e != nil {
-				return nil, e
+			switch b.Provider {
+			case "", "github":
+				if _, e = gitprovider.Repository(b.RepositoryURL); e != nil {
+					return nil, e
+				}
+			case "gitlab":
+				if _, _, e = gitprovider.GitLabRepository(b.RepositoryURL); e != nil {
+					return nil, e
+				}
+				if b.CredentialEnv == "" {
+					return nil, errors.New("gitlab git.merge requires an independent credential_env")
+				}
+			default:
+				return nil, errors.New("unsupported git.merge provider")
 			}
 			if b.ReadOnly {
 				return nil, errors.New("merge cannot be read-only")
@@ -154,6 +168,14 @@ func (r *Registry) Execute(ctx context.Context, b *Backend, args map[string]any,
 	if b.Kind == "git.merge" {
 		n, _ := args["pull_request"].(float64)
 		sha, _ := args["commit_sha"].(string)
+		if b.Provider == "gitlab" {
+			host, _, e := gitprovider.GitLabRepository(b.RepositoryURL)
+			if e != nil {
+				return nil, e
+			}
+			gl := &gitprovider.GitLab{Host: host, Token: b.credential, Client: r.GitLabClient}
+			return gl.Merge(ctx, b.RepositoryURL, int(n), sha)
+		}
 		return r.GitHub.Merge(ctx, b.RepositoryURL, int(n), sha)
 	}
 	return downstream(ctx, b, b.ToolName, args, operation, resourceVersion)
@@ -162,6 +184,14 @@ func (r *Registry) Reconcile(ctx context.Context, b *Backend, args map[string]an
 	if b.Kind == "git.merge" {
 		n, _ := args["pull_request"].(float64)
 		sha, _ := args["commit_sha"].(string)
+		if b.Provider == "gitlab" {
+			host, _, e := gitprovider.GitLabRepository(b.RepositoryURL)
+			if e != nil {
+				return nil, e
+			}
+			gl := &gitprovider.GitLab{Host: host, Token: b.credential, Client: r.GitLabClient}
+			return gl.MergeStatus(ctx, b.RepositoryURL, int(n), sha)
+		}
 		return r.GitHub.MergeStatus(ctx, b.RepositoryURL, int(n), sha)
 	}
 	if b.ReconcileTool == "" {

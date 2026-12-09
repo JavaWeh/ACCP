@@ -13,7 +13,7 @@ import (
 	"github.com/jackc/pgx/v5"
 )
 
-var managementSchemas = []string{"CreateProject", "ProjectChange", "ProjectCommand", "RegisterHuman", "HumanChange", "AddMember", "RegisterRepository", "TestPull", "Project", "Human", "HumanPage", "AuditPage", "CreateWebhook", "WebhookChange", "Webhook", "WebhookPage"}
+var managementSchemas = []string{"CreateProject", "ProjectChange", "ProjectCommand", "RegisterHuman", "HumanChange", "AddMember", "RegisterRepository", "RepositoryChange", "TestPull", "Project", "Human", "HumanPage", "AuditPage", "CreateWebhook", "WebhookChange", "Webhook", "WebhookPage"}
 
 func (s *Server) managementRoutes(routes map[string]operation) {
 	for path, op := range map[string]operation{
@@ -29,6 +29,7 @@ func (s *Server) managementRoutes(routes map[string]operation) {
 		"POST /api/v1/projects/{id}/commands":                     {table: "projects", role: "ADMIN", conditional: true, archivedWrite: true, schema: "ManagementProjectCommand", run: projectCommand},
 		"POST /api/v1/projects/{id}/members":                      {table: "projects", role: "ADMIN", schema: "ManagementAddMember", run: addMember},
 		"POST /api/v1/projects/{id}/repositories":                 {table: "projects", role: "ADMIN", schema: "ManagementRegisterRepository", run: registerRepository},
+		"POST /api/v1/projects/{id}/repositories/{rid}/changes":   {table: "projects", role: "ADMIN", conditional: true, schema: "ManagementRepositoryChange", run: changeRepository},
 		"POST /api/v1/projects/{id}/repositories/{rid}/test-pull": {table: "projects", role: "ADMIN", schema: "ManagementTestPull", maintenanceWrite: true, archivedWrite: true, probe: true, run: testRepositoryPull},
 	} {
 		routes[path] = op
@@ -421,7 +422,7 @@ func registerRepository(q *request) (reply, error) {
 	if exists {
 		return reply{}, fail(409, "REPOSITORY_EXISTS", "Repository is already registered in this project.")
 	}
-	doc := Object{"id": newID("repo"), "project_id": q.project, "organization_id": q.org, "provider_id": provider, "url": canonical, "default_branch": branch}
+	doc := Object{"id": newID("repo"), "project_id": q.project, "organization_id": q.org, "provider_id": provider, "url": canonical, "default_branch": branch, "version": int64(1)}
 	if display != "" {
 		doc["display_name"] = display
 	}
@@ -431,7 +432,78 @@ func registerRepository(q *request) (reply, error) {
 		tokenArg = sealed
 	}
 	_, err = q.tx.Exec(q.http.Context(), `INSERT INTO repositories(id,project_id,organization_id,document,access_token) VALUES($1,$2,$3,$4,$5)`, doc["id"], q.project, q.org, data, tokenArg)
-	return reply{status: 201, body: doc, resource: textValue(doc, "id"), version: 1}, err
+	return entity(201, doc), err
+}
+
+// changeRepository updates mutable repository metadata (default_branch,
+// display_name) and optionally rotates a GitLab repository's read-only access
+// token. Omitting access_token preserves the stored ciphertext; provider_id and
+// url remain immutable so historical Context/Artifact links stay anchored.
+func changeRepository(q *request) (reply, error) {
+	rid := q.http.PathValue("rid")
+	doc, err := readDocument(q, "repositories", rid)
+	if err != nil {
+		return reply{}, err
+	}
+	ver := number(doc, "version")
+	if ver < 1 {
+		ver = 1
+	}
+	if err = match(q, ver); err != nil {
+		return reply{}, err
+	}
+	changed := false
+	if raw, present := q.body["default_branch"]; present {
+		branch, _ := raw.(string)
+		branch = strings.TrimSpace(branch)
+		if branch == "" || strings.ContainsAny(branch, "\x00\r\n") {
+			return reply{}, fail(422, "INVALID_BRANCH", "A default branch cannot be blank.")
+		}
+		doc["default_branch"] = branch
+		changed = true
+	}
+	if raw, present := q.body["display_name"]; present {
+		display, _ := raw.(string)
+		display = strings.TrimSpace(display)
+		if len(display) > 200 || strings.ContainsAny(display, "\x00\r\n") {
+			return reply{}, fail(422, "INVALID_DISPLAY_NAME", "The display name is invalid.")
+		}
+		if display == "" {
+			delete(doc, "display_name")
+		} else {
+			doc["display_name"] = display
+		}
+		changed = true
+	}
+	var tokenArg any
+	if raw, present := q.body["access_token"]; present {
+		if textValue(doc, "provider_id") != "gitlab" {
+			return reply{}, fail(422, "UNSUPPORTED_PROVIDER", "Per-repository access tokens are supported only for GitLab repositories.")
+		}
+		token, _ := raw.(string)
+		if strings.TrimSpace(token) == "" {
+			return reply{}, fail(422, "ACCESS_TOKEN_REQUIRED", "A non-blank GitLab access token is required when rotating credentials.")
+		}
+		if q.server.signer == nil {
+			return reply{}, fail(503, "GIT_CREDENTIAL_UNAVAILABLE", "The server is not configured to store repository credentials.")
+		}
+		sealed, serr := q.server.signer.SealSecret("repo_access_token", token)
+		if serr != nil {
+			return reply{}, serr
+		}
+		tokenArg = sealed
+		changed = true
+	}
+	if !changed {
+		return reply{}, fail(422, "INVALID_CHANGE", "Specify at least one repository attribute to change.")
+	}
+	doc["version"] = ver + 1
+	data, _ := json.Marshal(doc)
+	_, err = q.tx.Exec(q.http.Context(), `UPDATE repositories SET document=$1,access_token=coalesce($2,access_token) WHERE id=$3 AND project_id=$4 AND organization_id=$5`, data, tokenArg, rid, q.project, q.org)
+	if err != nil {
+		return reply{}, err
+	}
+	return entity(200, doc), nil
 }
 
 func repositoryPart(s string) bool {

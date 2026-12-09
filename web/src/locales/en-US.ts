@@ -895,4 +895,13 @@ export const enUS = {
   需要验收: "Review required",
   审批已决定: "Approval decided",
   任务受阻: "Task blocked",
+  "Git 仓库（GitHub / GitLab）": "Git repository (GitHub / GitLab)",
+  "已登记的 Git 仓库": "Registered Git repository",
+  "编辑 / 轮换令牌": "Edit / rotate token",
+  编辑仓库与凭证: "Edit repository and credentials",
+  保存仓库设置: "Save repository",
+  "已更新仓库 {url}": "Updated repository {url}",
+  "轮换访问令牌（只读，可选）": "Rotate access token (read-only, optional)",
+  "留空则保留当前已保存的令牌；新令牌不会回显":
+    "Leave blank to keep the saved token; a new token is never shown again",
 } satisfies Record<MessageKey, MessageValue>;
