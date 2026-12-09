@@ -11,6 +11,7 @@ export const NOTIFICATION_LABELS: Record<string, MessageKey> = {
   APPROVAL_PENDING: "审批待处理",
   TASK_BLOCKED: "任务已阻塞",
   COMMENT_MENTION: "评论中提到了你",
+  CONTEXT_DRIFT: "任务上下文已更新",
 };
 
 /** Resolve a notification type to a message key, falling back to the neutral

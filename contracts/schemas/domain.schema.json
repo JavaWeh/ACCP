@@ -2607,6 +2607,79 @@
         "next_cursor"
       ],
       "additionalProperties": false
+    },
+    "ContextDriftItem": {
+      "type": "object",
+      "properties": {
+        "context_id": {
+          "type": "string",
+          "pattern": "^[a-zA-Z][a-zA-Z0-9_.:-]{1,127}$"
+        },
+        "context_name": {
+          "type": "string"
+        },
+        "pinned_version_id": {
+          "type": "string",
+          "pattern": "^[a-zA-Z][a-zA-Z0-9_.:-]{1,127}$"
+        },
+        "pinned_source_revision": {
+          "type": "string"
+        },
+        "latest_published_version_id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "latest_source_revision": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "drifted": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "context_id",
+        "context_name",
+        "pinned_version_id",
+        "pinned_source_revision",
+        "latest_published_version_id",
+        "latest_source_revision",
+        "drifted"
+      ],
+      "additionalProperties": false
+    },
+    "TaskContextDrift": {
+      "type": "object",
+      "properties": {
+        "task_id": {
+          "type": "string",
+          "pattern": "^[a-zA-Z][a-zA-Z0-9_.:-]{1,127}$"
+        },
+        "has_active_run": {
+          "type": "boolean"
+        },
+        "drifted_count": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "items": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ContextDriftItem"
+          }
+        }
+      },
+      "required": [
+        "task_id",
+        "has_active_run",
+        "drifted_count",
+        "items"
+      ],
+      "additionalProperties": false
     }
   }
 }

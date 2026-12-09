@@ -3,6 +3,7 @@ import { Tabs } from "@heroui/react";
 import type { Doc } from "../api";
 import { short } from "../api";
 import type { Workspace } from "../main";
+import { TaskDriftBanner, type TaskContextDrift } from "./TaskDriftBanner";
 import {
   Input,
   Select,
@@ -21,6 +22,7 @@ export function TaskOverviewPanel({
   task,
   runs,
   dependencies,
+  drift,
   canChange,
   editRepos,
   editVersions,
@@ -34,6 +36,7 @@ export function TaskOverviewPanel({
   task: Doc;
   runs: Doc[];
   dependencies: Doc[];
+  drift?: TaskContextDrift;
   canChange: boolean;
   editRepos: Doc[];
   editVersions: Doc[];
@@ -45,6 +48,13 @@ export function TaskOverviewPanel({
   const { translate, label } = useI18n();
   return (
     <Tabs.Panel id="overview">
+      <TaskDriftBanner
+        w={w}
+        task={task}
+        drift={drift}
+        canChange={canChange}
+        refreshed={refreshed}
+      />
       {canChange &&
         !task.archived &&
         ["DRAFT", "READY", "BLOCKED"].includes(task.status) && (

@@ -115,5 +115,12 @@ func publishedEvent(q *request, version, parent Object) error {
 		return err
 	}
 	_, err = q.tx.Exec(q.http.Context(), `INSERT INTO outbox_events(id,project_id,organization_id,event) VALUES($1,$2,$3,$4)`, id, q.project, q.org, data)
-	return err
+	if err != nil {
+		return err
+	}
+	return projectNotifications(q, "CONTEXT_PUBLISHED", Object{
+		"context_id":           parent["id"],
+		"context_version_id":   version["id"],
+		"published_by_user_id": q.user,
+	})
 }

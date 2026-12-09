@@ -158,6 +158,8 @@ func projectNotifications(q *request, kind string, detail Object) error {
 		return projectApprovalNotification(q, detail)
 	case "COMMENT_MENTION":
 		return projectMentionNotifications(q, detail)
+	case "CONTEXT_PUBLISHED":
+		return projectContextDriftNotifications(q, detail)
 	}
 	return nil
 }
@@ -211,6 +213,50 @@ func projectMentionNotifications(q *request, detail Object) error {
 			if err := insertNotification(q, user, "COMMENT_MENTION", taskID, title, link); err != nil {
 				return err
 			}
+		}
+	}
+	return nil
+}
+
+// projectContextDriftNotifications notifies Owners of open, non-archived tasks
+// whose pinned version of context_id is now behind the newly published version
+// (F13 / M07). Active Run snapshots are never mutated; the notification points
+// directly at the affected task so its Owner can review and explicitly edit.
+func projectContextDriftNotifications(q *request, detail Object) error {
+	contextID := textValue(detail, "context_id")
+	newVersionID := textValue(detail, "context_version_id")
+	if contextID == "" || newVersionID == "" {
+		return nil
+	}
+	rows, err := q.tx.Query(q.http.Context(), `
+		SELECT t.id, t.owner_user_id, coalesce(t.document->>'title', '')
+		FROM task_contexts tc
+		JOIN tasks t ON t.id=tc.task_id AND t.project_id=tc.project_id AND t.organization_id=tc.organization_id
+		WHERE tc.project_id=$1 AND tc.organization_id=$2
+		  AND tc.context_id=$3 AND tc.version_id<>$4
+		  AND t.status NOT IN ('DONE','CANCELED')
+		  AND coalesce(t.document->>'archived','false')='false'
+		ORDER BY t.id LIMIT 500`, q.project, q.org, contextID, newVersionID)
+	if err != nil {
+		return err
+	}
+	type target struct{ taskID, owner, title string }
+	targets := []target{}
+	for rows.Next() {
+		var t target
+		if err = rows.Scan(&t.taskID, &t.owner, &t.title); err != nil {
+			rows.Close()
+			return err
+		}
+		targets = append(targets, t)
+	}
+	rows.Close()
+	if err = rows.Err(); err != nil {
+		return err
+	}
+	for _, t := range targets {
+		if err = insertNotification(q, t.owner, "CONTEXT_DRIFT", t.taskID, t.title, taskLink(q.project, t.taskID)); err != nil {
+			return err
 		}
 	}
 	return nil

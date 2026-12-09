@@ -896,6 +896,44 @@ paths:
           $ref: "#/components/responses/Problem"
       x-accp-milestone: M1
       x-accp-required-scope: tasks:read
+  /tasks/{id}/context-drift:
+    get:
+      operationId: getTaskContextDrift
+      tags:
+        - Tasks
+      summary: Inspect whether pinned task Contexts have newer published versions
+      description: Read-only comparison between each ContextVersion pinned on the task and that Context's current published version (F13 / M07). Never mutates the task or any active Run snapshot.
+      x-accp-milestone: M10
+      x-accp-required-scope: tasks:read
+      x-accp-actors:
+        - HUMAN
+        - AGENT
+      security:
+        - HumanBearer: []
+        - AgentBearer: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: Task ID in an authorized project.
+          schema:
+            type: string
+            minLength: 1
+      responses:
+        "200":
+          description: Context drift report for this task.
+          content:
+            application/json:
+              schema:
+                $ref: ./schemas/domain.schema.json#/$defs/TaskContextDrift
+        "401":
+          $ref: "#/components/responses/Problem"
+        "403":
+          $ref: "#/components/responses/Problem"
+        "404":
+          $ref: "#/components/responses/Problem"
+        default:
+          $ref: "#/components/responses/Problem"
   /tasks/{id}/commands:
     post:
       operationId: commandTask
@@ -3396,6 +3434,7 @@ paths:
                             - APPROVAL_PENDING
                             - TASK_BLOCKED
                             - COMMENT_MENTION
+                            - CONTEXT_DRIFT
                         project_id:
                           type: string
                         project_name:

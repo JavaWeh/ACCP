@@ -904,4 +904,17 @@ export const enUS = {
   "轮换访问令牌（只读，可选）": "Rotate access token (read-only, optional)",
   "留空则保留当前已保存的令牌；新令牌不会回显":
     "Leave blank to keep the saved token; a new token is never shown again",
+  任务上下文已更新: "Task context updated",
+  "执行依据有 {count} 项已发布新版本":
+    "{count} pinned context(s) have a newer published version",
+  "当前存在执行中的 Run，已冻结快照保持不变；请在本次执行结束后再决定是否升级输入。":
+    "An active Run is in progress; its frozen snapshot will not change. Decide whether to upgrade inputs after the Run finishes.",
+  "任务当前仍绑定旧版本；历史快照不会改变，更新输入后任务将回到草稿并需重新提交。":
+    "This task is still pinned to an older version. Past snapshots stay immutable; updating inputs returns the task to DRAFT for resubmission.",
+  "更新到最新已发布版本（保存为草稿）":
+    "Upgrade to latest published versions (save as draft)",
+  确认升级执行依据: "Confirm context upgrade",
+  升级原因: "Reason for upgrade",
+  说明切换到最新发布版本的原因:
+    "Explain why the task inputs are moving to the latest published version",
 } satisfies Record<MessageKey, MessageValue>;

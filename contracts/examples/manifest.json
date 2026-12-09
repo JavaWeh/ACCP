@@ -606,6 +606,11 @@
       "valid": true
     },
     {
+      "file": "valid/m10-task-context-drift.json",
+      "schema": "https://accp.example/schemas/v0.1/domain.schema.json#/$defs/TaskContextDrift",
+      "valid": true
+    },
+    {
       "file": "invalid/management-repository-change-url.json",
       "schema": "https://accp.example/schemas/v0.4/management.schema.json#/$defs/RepositoryChange",
       "valid": false,

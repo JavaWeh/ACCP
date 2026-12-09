@@ -12,6 +12,7 @@ import { TaskEvidencePanel } from "./TaskEvidencePanel";
 import { TaskHistoryPanel } from "./TaskHistoryPanel";
 import { TaskToolTimeline } from "./TaskToolTimeline";
 import { TaskComments } from "./TaskComments";
+import type { TaskContextDrift } from "./TaskDriftBanner";
 import { routePath } from "../routing";
 import { reviewer } from "../workspace/reviewer";
 
@@ -34,6 +35,7 @@ export function TaskDetail({
   const [reports, setReports] = useState<Doc[]>([]);
   const [reviews, setReviews] = useState<Doc[]>([]);
   const [dependencies, setDependencies] = useState<Doc[]>([]);
+  const [drift, setDrift] = useState<TaskContextDrift>();
   const [dependencySearch, setDependencySearch] = useState("");
   const [dependencyCandidates, setDependencyCandidates] = useState<Doc[]>([]);
   const [editVersions, setEditVersions] = useState<Doc[]>([]);
@@ -42,17 +44,21 @@ export function TaskDetail({
   const [tab, setTab] = useState("overview");
   const [reviewDecision, setReviewDecision] = useState("ACCEPT");
   async function load() {
-    const [t, r, rev, dep] = await Promise.all([
+    const [t, r, rev, dep, dr] = await Promise.all([
       w.api.call(`/tasks/${id}`),
       w.api.all(`/tasks/${id}/runs`),
       w.api.all(`/tasks/${id}/reviews`),
       w.api.all(`/tasks/${id}/dependencies`),
+      w.api
+        .call<TaskContextDrift>(`/tasks/${id}/context-drift`)
+        .catch(() => undefined),
     ]);
     setTask(t);
     r.sort((a, b) => b.attempt - a.attempt);
     setRuns(r);
     setReviews(rev);
     setDependencies(dep);
+    setDrift(dr);
     if (r.length) {
       const [a, p] = await Promise.all([
         w.api.all(`/task-runs/${r[0].id}/artifacts`),
@@ -217,6 +223,7 @@ export function TaskDetail({
                 task={task}
                 runs={runs}
                 dependencies={dependencies}
+                drift={drift}
                 canChange={canChange}
                 editRepos={editRepos}
                 editVersions={editVersions}
