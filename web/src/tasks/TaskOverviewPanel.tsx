@@ -68,7 +68,7 @@ export function TaskOverviewPanel({
     if (target.agent_id) {
       const matched = agents.find((a) => a.id === target.agent_id);
       return matched
-        ? `${matched.name} (${short(matched.id)})`
+        ? `${matched.client_name || matched.adapter_id || matched.id} (${short(matched.id)})`
         : String(target.agent_id);
     }
     return translate("通用队列 ({queue})", {
@@ -276,7 +276,7 @@ export function TaskOverviewPanel({
                 </option>
                 {agents.map((a) => (
                   <option key={a.id} value={`agent:${a.id}`}>
-                    {a.name} ({short(a.id)})
+                    {a.client_name || a.adapter_id || a.id} ({short(a.id)})
                   </option>
                 ))}
               </Select>

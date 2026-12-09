@@ -1237,10 +1237,12 @@ paths:
       operationId: listComments
       tags: [Tasks]
       summary: List a task's advisory comments
-      description: Chronological (oldest-first) discussion thread for a task. Comments are advisory only and never change task, approval, Run or owner state. Any active project member may read the thread; a non-member is a 404.
-      x-accp-actors: [HUMAN]
+      description: Chronological (oldest-first) discussion thread for a task. Comments are advisory only and never change task, approval, Run or owner state. Any active project member or a scoped Agent Session (tasks:read) may read the thread; a non-member is a 404.
+      x-accp-actors: [HUMAN, AGENT]
       security:
         - HumanBearer: []
+        - AgentBearer: []
+      x-accp-required-scope: tasks:read
       parameters:
         - name: id
           in: path
@@ -1789,6 +1791,39 @@ paths:
           application/json:
             schema:
               $ref: ./schemas/m2.schema.json#/$defs/AgentRegistration
+  /agents/{id}/manifest:
+    get:
+      operationId: getAgentManifest
+      tags:
+        - Identity
+      summary: Export registered adapter manifest JSON
+      description: Implemented in M10. Returns the exact adapter manifest registered for an Agent so operators can copy or download manifest.json for ACCP_ADAPTER_MANIFEST without secrets.
+      x-accp-milestone: M10
+      x-accp-actors:
+        - HUMAN
+      security:
+        - HumanBearer: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: Registered Agent identifier.
+          schema: *a1
+      responses:
+        "200":
+          description: Registered adapter manifest JSON.
+          content:
+            application/json:
+              schema:
+                $ref: ./schemas/m2.schema.json#/$defs/Manifest
+        "401":
+          $ref: "#/components/responses/Problem"
+        "403":
+          $ref: "#/components/responses/Problem"
+        "404":
+          $ref: "#/components/responses/Problem"
+        default:
+          $ref: "#/components/responses/Problem"
   /agent-sessions:
     post:
       operationId: createAgentSession

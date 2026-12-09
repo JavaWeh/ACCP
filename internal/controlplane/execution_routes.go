@@ -2,7 +2,7 @@ package controlplane
 
 func (s *Server) extendRoutes(routes map[string]operation) {
 	for pattern, scope := range map[string]string{
-		"GET /api/v1/projects/{id}/tasks": "tasks:read", "GET /api/v1/tasks/{id}": "tasks:read",
+		"GET /api/v1/projects/{id}/tasks": "tasks:read", "GET /api/v1/tasks/{id}": "tasks:read", "GET /api/v1/tasks/{id}/comments": "tasks:read",
 		"GET /api/v1/projects/{id}/contexts": "context:read", "GET /api/v1/contexts/{id}": "context:read",
 		"GET /api/v1/contexts/{id}/versions": "context:read", "GET /api/v1/contexts/{id}/versions/{version}": "context:read", "GET /api/v1/contents/{id}": "context:read",
 	} {
@@ -13,6 +13,7 @@ func (s *Server) extendRoutes(routes map[string]operation) {
 	additions := map[string]operation{
 		"POST /api/v1/agents":                                      {schema: "M2AgentRegistration", role: "MEMBER", bodyProject: true, run: registerAgent},
 		"GET /api/v1/projects/{id}/agents":                         {table: "projects", run: listResources("agents", "")},
+		"GET /api/v1/agents/{id}/manifest":                         {table: "agents", run: getAgentManifest},
 		"POST /api/v1/agent-sessions":                              {schema: "M2CreateSession", role: "MEMBER", bodyProject: true, grant: true, run: createSession},
 		"GET /api/v1/agent-sessions/{id}":                          {table: "agent_sessions", run: getSession},
 		"POST /api/v1/agent-sessions/{id}/revoke":                  {table: "agent_sessions", schema: "M2Reason", conditional: true, run: revokeSession},

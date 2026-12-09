@@ -938,6 +938,22 @@ export const zhCN = {
   重投原因: "重投原因",
   "已将该投递重新加入队列。": "已将该投递重新加入队列。",
   "该端点暂无投递记录。": "该端点暂无投递记录。",
+  "导出 manifest.json": "导出 manifest.json",
+  "Adapter manifest JSON": "Adapter manifest JSON",
+  "复制 JSON": "复制 JSON",
+  "下载 manifest.json": "下载 manifest.json",
+  会话状态筛选: "会话状态筛选",
+  "获取 Gateway Token": "获取 Gateway Token",
+  "MCP Gateway 凭证（仅显示一次）": "MCP Gateway 凭证（仅显示一次）",
+  "此凭证仅用于 /mcp 工具网关，不可用于普通控制面 API。":
+    "此凭证仅用于 /mcp 工具网关，不可用于普通控制面 API。",
+  "MCP 端点": "MCP 端点",
+  "复制 Gateway 凭证": "复制 Gateway 凭证",
+  "本地 Bridge 启动命令示例": "本地 Bridge 启动命令示例",
+  "复制 stdio 启动命令": "复制 stdio 启动命令",
+  "复制 exec 启动命令": "复制 exec 启动命令",
+  "没有符合该状态的执行授权。": "没有符合该状态的执行授权。",
+  已复制到剪贴板: "已复制到剪贴板",
 } as const;
 
 export type MessageKey = keyof typeof zhCN;

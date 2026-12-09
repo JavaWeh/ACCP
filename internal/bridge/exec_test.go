@@ -49,6 +49,7 @@ type fakeAPI struct {
 	version   int64
 	paths     []string
 	content   string
+	artifacts []map[string]any
 	report    map[string]any
 	gate      string                           // file created on the first heartbeat
 	heartbeat func(w http.ResponseWriter) bool // returns true when it handled the response
@@ -95,14 +96,14 @@ func (f *fakeAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		f.version++
 		reply(200, map[string]any{"run": f.run("RUNNING"), "cancel_requested": false, "context_update_available": false})
 	case "/task-runs/run_1/artifact-contents":
-		f.content, _ = body["content"].(string)
-		reply(201, map[string]any{"uri": "urn:accp:artifact-content:c1", "content_digest": "sha256:abc", "media_type": body["media_type"]})
-	case "/task-runs/run_1/artifacts":
-		if body["kind"] != "DOCUMENT" || body["uri"] != "urn:accp:artifact-content:c1" {
-			reply(422, map[string]any{"code": "INVALID"})
-			return
+		if f.content == "" {
+			f.content, _ = body["content"].(string)
 		}
-		reply(201, map[string]any{"id": "artifact_1"})
+		n := len(f.artifacts) + 1
+		reply(201, map[string]any{"uri": fmt.Sprintf("urn:accp:artifact-content:c%d", n), "content_digest": "sha256:abc", "media_type": body["media_type"]})
+	case "/task-runs/run_1/artifacts":
+		f.artifacts = append(f.artifacts, body)
+		reply(201, map[string]any{"id": fmt.Sprintf("artifact_%d", len(f.artifacts))})
 	case "/task-runs/run_1/reports":
 		f.report = body
 		f.version++
@@ -278,8 +279,89 @@ func TestParseExecArgs(t *testing.T) {
 	if _, err := ParseExecArgs([]string{"--project", "project_1", "--base-revision", "abc"}); err == nil {
 		t.Fatal("missing command accepted")
 	}
-	o, err := ParseExecArgs([]string{"--project", "project_1", "--base-revision", "abc", "--task", "task_1", "--", "go", "test", "--", "-v"})
-	if err != nil || o.TaskID != "task_1" || o.Grace != 10*time.Second || strings.Join(o.Command, " ") != "go test -- -v" {
+	o, err := ParseExecArgs([]string{"--project", "project_1", "--base-revision", "abc", "--task", "task_1", "--test-report", "tr.txt", "--artifacts-file", "arts.json", "--", "go", "test", "--", "-v"})
+	if err != nil || o.TaskID != "task_1" || o.TestReport != "tr.txt" || o.ArtifactsFile != "arts.json" || o.Grace != 10*time.Second || strings.Join(o.Command, " ") != "go test -- -v" {
 		t.Fatalf("parsed %+v, %v", o, err)
+	}
+}
+
+func TestExecExtraArtifactsAndContextDriftNotice(t *testing.T) {
+	dir := t.TempDir()
+	testReport := dir + "/tests.log"
+	docFile := dir + "/notes.md"
+	artifactsJSON := dir + "/artifacts.json"
+	_ = os.WriteFile(testReport, []byte("PASS ok github.com/JavaWeh/ACCP\n"), 0o600)
+	_ = os.WriteFile(docFile, []byte("# Design notes\n"), 0o600)
+	spec, _ := json.Marshal([]map[string]any{
+		{"kind": "DOCUMENT", "path": docFile, "media_type": "text/markdown"},
+		{
+			"kind":               "COMMIT",
+			"uri":                "https://github.com/org/repo/commit/" + strings.Repeat("a", 40),
+			"content_digest":     "sha256:" + strings.Repeat("b", 64),
+			"immutable_revision": strings.Repeat("a", 40),
+		},
+	})
+	_ = os.WriteFile(artifactsJSON, spec, 0o600)
+
+	f := &fakeAPI{}
+	f.gate = dir + "/gate"
+	t.Setenv("ACCP_EXEC_GATE", f.gate)
+	f.heartbeat = func(w http.ResponseWriter) bool {
+		_ = os.WriteFile(f.gate, nil, 0o600)
+		f.version++
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(map[string]any{"run": f.run("RUNNING"), "cancel_requested": false, "context_update_available": true})
+		return true
+	}
+
+	t.Setenv("ACCP_EXEC_HELPER", "gate")
+	t.Setenv("ACCP_SESSION_TOKEN", "accp_s_secret_must_not_leak")
+	srv := httptest.NewServer(f)
+	defer srv.Close()
+	c, err := client.New(srv.URL, "accp_s_test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	o, err := ParseExecArgs([]string{
+		"--project", "project_1", "--base-revision", "abc123", "--grace", "2s",
+		"--test-report", testReport, "--artifacts-file", artifactsJSON,
+		"--", os.Args[0], "-test.run=^TestHelperProcess$",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var stdout, stderr strings.Builder
+	o.Stdout, o.Stderr, o.poll = &stdout, &stderr, 20*time.Millisecond
+	code := runExec(context.Background(), c, o)
+	if code != 0 {
+		t.Fatalf("exit %d, stderr=%s", code, stderr.String())
+	}
+	if len(f.artifacts) != 4 {
+		t.Fatalf("expected 4 registered artifacts (tail + test-report + doc + commit), got %d: %+v", len(f.artifacts), f.artifacts)
+	}
+	if f.artifacts[1]["kind"] != "TEST_REPORT" || f.artifacts[2]["kind"] != "DOCUMENT" || f.artifacts[3]["kind"] != "COMMIT" {
+		t.Fatalf("unexpected artifact kinds: %+v", f.artifacts)
+	}
+	if fmt.Sprint(f.report["artifact_ids"]) != "[artifact_1 artifact_2 artifact_3 artifact_4]" {
+		t.Fatalf("unexpected report artifact_ids: %v", f.report["artifact_ids"])
+	}
+	if strings.Count(stderr.String(), "newer Context version was published") != 1 {
+		t.Fatalf("expected one-time context drift notice on stderr, got: %s", stderr.String())
+	}
+}
+
+func TestExecInvalidArtifactsFileFailsClosed(t *testing.T) {
+	badFile := t.TempDir() + "/bad.json"
+	_ = os.WriteFile(badFile, []byte(`[{"kind":"UNKNOWN","path":"x"}]`), 0o600)
+	f := &fakeAPI{}
+	code, _ := runHelper(t, f, context.Background(), "ok", "--artifacts-file", badFile)
+	if code != ExitBridgeError {
+		t.Fatalf("expected ExitBridgeError, got %d", code)
+	}
+	if f.report["kind"] != "FAILURE" || f.report["error_code"] != "EXEC_SETUP_FAILED" {
+		t.Fatalf("expected setup failure report, got %+v", f.report)
+	}
+	if len(f.artifacts) != 0 {
+		t.Fatalf("invalid spec must fail before registering artifacts, got %+v", f.artifacts)
 	}
 }

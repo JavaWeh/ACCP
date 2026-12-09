@@ -166,6 +166,21 @@ func registerAgent(q *request) (reply, error) {
 	_, err := q.tx.Exec(q.http.Context(), `INSERT INTO agents(id,project_id,organization_id,document,manifest) VALUES($1,$2,$3,$4,$5)`, doc["id"], q.project, q.org, data, m)
 	return reply{status: 201, body: doc, resource: textValue(doc, "id"), version: 1}, err
 }
+func getAgentManifest(q *request) (reply, error) {
+	var raw []byte
+	err := q.tx.QueryRow(q.http.Context(), `SELECT manifest FROM agents WHERE id=$1 AND project_id=$2 AND organization_id=$3`, q.http.PathValue("id"), q.project, q.org).Scan(&raw)
+	if err == pgx.ErrNoRows {
+		return reply{}, fail(404, "NOT_FOUND", "Agent not found.")
+	}
+	if err != nil {
+		return reply{}, err
+	}
+	var manifest Object
+	if err = json.Unmarshal(raw, &manifest); err != nil {
+		return reply{}, err
+	}
+	return reply{status: 200, body: manifest}, nil
+}
 func negotiate(manifest Object) error {
 	found := false
 	for _, v := range manifest["protocol_versions"].([]any) {
