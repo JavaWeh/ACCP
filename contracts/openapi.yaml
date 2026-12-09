@@ -652,6 +652,180 @@ paths:
           $ref: "#/components/responses/Problem"
         default:
           $ref: "#/components/responses/Problem"
+  /projects/{id}/webhooks/{wid}/deliveries:
+    get:
+      operationId: listProjectWebhookDeliveries
+      tags:
+        - Identity
+      summary: List outbound webhook deliveries newest-first
+      description: >
+        Project ADMIN inspects delivery attempts, HTTP status codes, classified
+        failure codes, and redacted payloads for a webhook endpoint (F15).
+      x-accp-milestone: M10
+      x-accp-actors:
+        - HUMAN
+      security:
+        - HumanBearer: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: Project ID; requires ADMIN membership.
+          schema:
+            type: string
+            minLength: 1
+        - name: wid
+          in: path
+          required: true
+          description: Webhook endpoint ID in this project.
+          schema:
+            type: string
+            minLength: 1
+        - name: cursor
+          in: query
+          schema:
+            type: string
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 50
+      responses:
+        "200":
+          description: Newest-first page of webhook delivery attempts.
+          content:
+            application/json:
+              schema:
+                $ref: ./schemas/management.schema.json#/$defs/WebhookDeliveryPage
+        "400":
+          $ref: "#/components/responses/Problem"
+        "401":
+          $ref: "#/components/responses/Problem"
+        "403":
+          $ref: "#/components/responses/Problem"
+        "404":
+          $ref: "#/components/responses/Problem"
+        default:
+          $ref: "#/components/responses/Problem"
+  /projects/{id}/webhooks/{wid}/deliveries/{did}/replay:
+    post:
+      operationId: replayProjectWebhookDelivery
+      tags:
+        - Identity
+      summary: Re-queue a failed or abandoned webhook delivery
+      description: >
+        Project ADMIN resets an undelivered webhook delivery so the worker retries
+        it immediately. Already delivered rows return 409 ALREADY_DELIVERED (F15).
+      x-accp-milestone: M10
+      x-accp-actors:
+        - HUMAN
+      security:
+        - HumanBearer: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: Project ID; requires ADMIN membership.
+          schema:
+            type: string
+            minLength: 1
+        - name: wid
+          in: path
+          required: true
+          description: Webhook endpoint ID in this project.
+          schema:
+            type: string
+            minLength: 1
+        - name: did
+          in: path
+          required: true
+          description: Webhook delivery ID.
+          schema:
+            type: string
+            minLength: 1
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: ./schemas/domain.schema.json#/$defs/Reason
+      responses:
+        "200":
+          description: Delivery reset to PENDING for worker retry.
+          headers:
+            Idempotency-Replayed:
+              $ref: "#/components/headers/IdempotencyReplayed"
+          content:
+            application/json:
+              schema:
+                $ref: ./schemas/management.schema.json#/$defs/WebhookDelivery
+        "400":
+          $ref: "#/components/responses/Problem"
+        "401":
+          $ref: "#/components/responses/Problem"
+        "403":
+          $ref: "#/components/responses/Problem"
+        "404":
+          $ref: "#/components/responses/Problem"
+        "409":
+          $ref: "#/components/responses/Problem"
+        default:
+          $ref: "#/components/responses/Problem"
+  /projects/{id}/webhooks/{wid}/test:
+    post:
+      operationId: testProjectWebhook
+      tags:
+        - Identity
+      summary: Send a signed redacted test ping to a webhook endpoint
+      description: >
+        Project ADMIN triggers one synthetic WEBHOOK_PING delivery using the same
+        allowlist, SSRF protection, and HMAC signature headers as normal events (F15).
+      x-accp-milestone: M10
+      x-accp-actors:
+        - HUMAN
+      security:
+        - HumanBearer: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: Project ID; requires ADMIN membership.
+          schema:
+            type: string
+            minLength: 1
+        - name: wid
+          in: path
+          required: true
+          description: Webhook endpoint ID in this project.
+          schema:
+            type: string
+            minLength: 1
+        - $ref: "#/components/parameters/IdempotencyKey"
+      responses:
+        "200":
+          description: Structured ping delivery outcome.
+          headers:
+            Idempotency-Replayed:
+              $ref: "#/components/headers/IdempotencyReplayed"
+          content:
+            application/json:
+              schema:
+                $ref: ./schemas/management.schema.json#/$defs/WebhookTestResult
+        "400":
+          $ref: "#/components/responses/Problem"
+        "401":
+          $ref: "#/components/responses/Problem"
+        "403":
+          $ref: "#/components/responses/Problem"
+        "404":
+          $ref: "#/components/responses/Problem"
+        "503":
+          $ref: "#/components/responses/Problem"
+        default:
+          $ref: "#/components/responses/Problem"
   /projects/{id}/tasks:
     post:
       operationId: createTask

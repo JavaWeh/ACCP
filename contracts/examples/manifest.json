@@ -665,6 +665,24 @@
       "expected_error": {
         "keyword": "minimum"
       }
+    },
+    {
+      "file": "valid/management-webhook-delivery-page.json",
+      "schema": "https://accp.example/schemas/v0.4/management.schema.json#/$defs/WebhookDeliveryPage",
+      "valid": true
+    },
+    {
+      "file": "valid/management-webhook-test-result.json",
+      "schema": "https://accp.example/schemas/v0.4/management.schema.json#/$defs/WebhookTestResult",
+      "valid": true
+    },
+    {
+      "file": "invalid/management-webhook-unknown-event.json",
+      "schema": "https://accp.example/schemas/v0.4/management.schema.json#/$defs/CreateWebhook",
+      "valid": false,
+      "expected_error": {
+        "keyword": "enum"
+      }
     }
   ]
 }

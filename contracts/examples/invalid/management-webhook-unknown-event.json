@@ -1,0 +1,7 @@
+{
+  "url": "https://hooks.example.com/accp",
+  "event_types": [
+    "SESSION_REVOKED"
+  ],
+  "reason": "invalid subscription event"
+}

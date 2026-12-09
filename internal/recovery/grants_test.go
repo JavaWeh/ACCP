@@ -17,6 +17,7 @@ func TestRelationDisplay(t *testing.T) {
 func TestRequiredPrivilegesIncludeTaskContextsDelete(t *testing.T) {
 	foundTaskContexts := false
 	foundRepositories := false
+	foundWebhookDeliveries := false
 	for _, p := range requiredPrivileges {
 		if p.role == "accp_api" && relationDisplay(p.relation) == "task_contexts" && p.privilege == "DELETE" {
 			foundTaskContexts = true
@@ -24,12 +25,18 @@ func TestRequiredPrivilegesIncludeTaskContextsDelete(t *testing.T) {
 		if p.role == "accp_api" && relationDisplay(p.relation) == "repositories" && p.privilege == "UPDATE" {
 			foundRepositories = true
 		}
+		if p.role == "accp_api" && relationDisplay(p.relation) == "webhook_deliveries" && p.privilege == "UPDATE" {
+			foundWebhookDeliveries = true
+		}
 	}
 	if !foundTaskContexts {
 		t.Fatal("requiredPrivileges must include DELETE on task_contexts for accp_api")
 	}
 	if !foundRepositories {
 		t.Fatal("requiredPrivileges must include UPDATE on repositories for accp_api")
+	}
+	if !foundWebhookDeliveries {
+		t.Fatal("requiredPrivileges must include UPDATE on webhook_deliveries for accp_api")
 	}
 	if !strings.Contains(grantsFixCommand, "deploy/production/grants.sql") {
 		t.Fatal("fix command must name grants.sql")

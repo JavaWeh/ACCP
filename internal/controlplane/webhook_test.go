@@ -144,10 +144,16 @@ func TestSignWebhookStableAndTimestampBound(t *testing.T) {
 
 func TestWebhookEventTypesRejectsUnknown(t *testing.T) {
 	var raw []any
-	_ = json.Unmarshal([]byte(`["REVIEW_REQUIRED","APPROVAL_DECIDED"]`), &raw)
+	_ = json.Unmarshal([]byte(`["REVIEW_REQUIRED","APPROVAL_REQUESTED","APPROVAL_DECIDED","TASK_BLOCKED","TASK_COMPLETED","CONTEXT_PUBLISHED"]`), &raw)
 	types, ok := webhookEventTypes(raw)
-	if !ok || len(types) != 2 {
-		t.Fatalf("expected two valid types, got %v ok=%v", types, ok)
+	if !ok || len(types) != 6 {
+		t.Fatalf("expected six valid types, got %v ok=%v", types, ok)
+	}
+	for _, name := range types {
+		kind := webhookEventKind[name]
+		if webhookKindEvent[kind] != name {
+			t.Fatalf("reverse mapping for %s (%s) got %q", name, kind, webhookKindEvent[kind])
+		}
 	}
 	_ = json.Unmarshal([]byte(`["REVIEW_REQUIRED","SESSION_REVOKED"]`), &raw)
 	if _, ok := webhookEventTypes(raw); ok {
@@ -155,5 +161,43 @@ func TestWebhookEventTypesRejectsUnknown(t *testing.T) {
 	}
 	if _, ok := webhookEventTypes([]any{}); ok {
 		t.Fatal("empty subscription must be rejected")
+	}
+}
+
+func TestRedactContextPublishedAndPingPayload(t *testing.T) {
+	ctxEvent := map[string]any{
+		"specversion": "1.0",
+		"id":          "event_ctx",
+		"type":        "io.accp.CONTEXT_PUBLISHED.v1",
+		"source":      "urn:accp:control-plane",
+		"subject":     "contexts/ctx_1",
+		"time":        "2026-12-09T00:00:00Z",
+		"data": map[string]any{
+			"context_id":           "ctx_1",
+			"context_version_id":   "ver_2",
+			"published_by_user_id": "user_admin",
+			"content":              "must never leak",
+		},
+	}
+	out := redactEvent(ctxEvent)
+	data := out["data"].(map[string]any)
+	if data["context_id"] != "ctx_1" || data["context_version_id"] != "ver_2" || data["published_by_user_id"] != "user_admin" {
+		t.Fatalf("expected context publish metadata to survive redaction, got %+v", data)
+	}
+	if _, leaked := data["content"]; leaked {
+		t.Fatal("content body leaked into webhook payload")
+	}
+
+	rawPing := webhookPingPayload("org_1", "proj_1", "webhook_1", "whping_1")
+	var ping map[string]any
+	if err := json.Unmarshal(rawPing, &ping); err != nil {
+		t.Fatalf("ping payload invalid JSON: %v", err)
+	}
+	if ping["type"] != "io.accp.WEBHOOK_PING.v1" || ping["subject"] != "webhooks/webhook_1" {
+		t.Fatalf("unexpected ping envelope: %+v", ping)
+	}
+	pingData := ping["data"].(map[string]any)
+	if pingData["organization_id"] != "org_1" || pingData["project_id"] != "proj_1" || pingData["aggregate_id"] != "webhook_1" {
+		t.Fatalf("unexpected ping data: %+v", pingData)
 	}
 }

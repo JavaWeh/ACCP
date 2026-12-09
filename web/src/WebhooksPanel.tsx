@@ -13,10 +13,8 @@ import {
   TextArea,
   text,
 } from "./ui";
-
-// The three subscribable event types mirror the F3 notification taxonomy; the
-// server maps TASK_BLOCKED to the internal TASK_FAILED event kind.
-const EVENT_TYPES = ["REVIEW_REQUIRED", "APPROVAL_DECIDED", "TASK_BLOCKED"];
+import { WEBHOOK_EVENT_TYPES, WebhookEditModal } from "./WebhookEditModal";
+import { WebhookDeliveriesModal } from "./WebhookDeliveriesModal";
 
 export function WebhooksPanel({ api, project }: { api: API; project: Doc }) {
   const { translate, label } = useI18n();
@@ -24,6 +22,8 @@ export function WebhooksPanel({ api, project }: { api: API; project: Doc }) {
   const [error, setError] = useState<unknown>();
   const [status, setStatus] = useState("");
   const [creating, setCreating] = useState(false);
+  const [editing, setEditing] = useState<Doc>();
+  const [deliveriesFor, setDeliveriesFor] = useState<Doc>();
   const [urlError, setUrlError] = useState("");
   const [eventError, setEventError] = useState("");
   // The signing secret is echoed exactly once; hold it only in memory so the
@@ -107,6 +107,27 @@ export function WebhooksPanel({ api, project }: { api: API; project: Doc }) {
     if (done) {
       setStatus(translate("已删除该 webhook"));
       await refresh();
+    }
+  }
+
+  async function ping(hook: Doc) {
+    const done = await act(
+      `/projects/${project.id}/webhooks/${hook.id}/test`,
+      {},
+    );
+    if (done) {
+      const ms = Number(done.duration_ms ?? 0);
+      setStatus(
+        done.ok
+          ? translate("测试推送成功：HTTP {status}（{ms} ms）", {
+              status: String(done.status ?? 200),
+              ms,
+            })
+          : translate("测试推送失败：{code}（{ms} ms）", {
+              code: String(done.error_code || done.status || "FAILED"),
+              ms,
+            }),
+      );
     }
   }
 
@@ -201,6 +222,30 @@ export function WebhooksPanel({ api, project }: { api: API; project: Doc }) {
                 </p>
               )}
               <div className="mt-2 flex flex-wrap gap-2">
+                <Button
+                  variant="tertiary"
+                  size="sm"
+                  isDisabled={!!busy}
+                  onPress={() => setEditing(hook)}
+                >
+                  {translate("编辑")}
+                </Button>
+                <Button
+                  variant="tertiary"
+                  size="sm"
+                  isDisabled={!!busy}
+                  onPress={() => ping(hook)}
+                >
+                  {translate("测试推送")}
+                </Button>
+                <Button
+                  variant="tertiary"
+                  size="sm"
+                  isDisabled={!!busy}
+                  onPress={() => setDeliveriesFor(hook)}
+                >
+                  {translate("投递记录")}
+                </Button>
                 <Button
                   variant="tertiary"
                   size="sm"
@@ -300,12 +345,17 @@ export function WebhooksPanel({ api, project }: { api: API; project: Doc }) {
                   {eventError}
                 </p>
               )}
-              {EVENT_TYPES.map((type) => (
-                <label key={type} className="mr-4">
-                  <input type="checkbox" name="event_types" value={type} />
-                  {label(type)}
-                </label>
-              ))}
+              <div className="flex flex-wrap gap-3">
+                {WEBHOOK_EVENT_TYPES.map((type) => (
+                  <label
+                    key={type}
+                    className="inline-flex items-center gap-1.5"
+                  >
+                    <input type="checkbox" name="event_types" value={type} />
+                    {label(type)}
+                  </label>
+                ))}
+              </div>
             </fieldset>
             <Field label={translate("操作原因")}>
               <TextArea name="reason" required />
@@ -325,6 +375,27 @@ export function WebhooksPanel({ api, project }: { api: API; project: Doc }) {
             </div>
           </Form>
         </Modal>
+      )}
+      {editing && (
+        <WebhookEditModal
+          api={api}
+          projectID={String(project.id)}
+          hook={editing}
+          close={() => setEditing(undefined)}
+          onSaved={async () => {
+            setStatus(translate("已更新该 webhook"));
+            await refresh();
+          }}
+        />
+      )}
+      {deliveriesFor && (
+        <WebhookDeliveriesModal
+          api={api}
+          projectID={String(project.id)}
+          hook={deliveriesFor}
+          close={() => setDeliveriesFor(undefined)}
+          onReplayed={refresh}
+        />
       )}
     </>
   );
