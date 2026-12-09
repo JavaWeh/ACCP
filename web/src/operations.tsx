@@ -52,6 +52,8 @@ export function Operations({ w }: { w: Workspace }) {
         pending_approvals: diagnostics.pending_approvals,
         expired_leases: diagnostics.expired_leases,
         recovery_pending: diagnostics.recovery_pending,
+        webhooks_pending: diagnostics.webhooks_pending ?? 0,
+        webhooks_abandoned: diagnostics.webhooks_abandoned ?? 0,
       },
       failures: failures.items.map((event) => ({
         id: event.id,
@@ -92,6 +94,8 @@ export function Operations({ w }: { w: Workspace }) {
         { key: "pending_approvals", name: t("待处理审批") },
         { key: "expired_leases", name: t("过期执行租约") },
         { key: "recovery_pending", name: t("待恢复事项") },
+        { key: "webhooks_pending", name: t("待投递 Webhook") },
+        { key: "webhooks_abandoned", name: t("已放弃 Webhook") },
       ]
     : [];
   return (

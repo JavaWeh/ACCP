@@ -954,6 +954,8 @@ export const zhCN = {
   "复制 exec 启动命令": "复制 exec 启动命令",
   "没有符合该状态的执行授权。": "没有符合该状态的执行授权。",
   已复制到剪贴板: "已复制到剪贴板",
+  "待投递 Webhook": "待投递 Webhook",
+  "已放弃 Webhook": "已放弃 Webhook",
 } as const;
 
 export type MessageKey = keyof typeof zhCN;

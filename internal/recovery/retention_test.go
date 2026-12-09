@@ -95,3 +95,54 @@ func TestProtectedTablesCoverImmutableSet(t *testing.T) {
 		t.Fatalf("protected list has %d tables, want %d", len(protectedTables), len(want))
 	}
 }
+
+func TestReapableTablesDisjointFromProtectedWORM(t *testing.T) {
+	if len(reapableTableSpecs) != 5 {
+		t.Fatalf("reapable specs = %d, want 5", len(reapableTableSpecs))
+	}
+	for _, spec := range reapableTableSpecs {
+		if isProtectedTable(spec.table) {
+			t.Fatalf("reapable table %q overlaps protected WORM table list", spec.table)
+		}
+		if spec.table == "" || spec.ageColumn == "" || spec.predicate == "" {
+			t.Fatalf("incomplete reapable spec: %+v", spec)
+		}
+	}
+}
+
+func TestValidateRetentionApplyArgs(t *testing.T) {
+	if err := validateRetentionApplyArgs("", "routine cleanup", 5000); err == nil {
+		t.Fatal("empty actor must be rejected")
+	}
+	if err := validateRetentionApplyArgs("user_admin", "", 5000); err == nil {
+		t.Fatal("empty reason must be rejected")
+	}
+	if err := validateRetentionApplyArgs("user_admin", "routine cleanup", 0); err == nil {
+		t.Fatal("zero batch size must be rejected")
+	}
+	if err := validateRetentionApplyArgs("user_admin", "routine cleanup", maxRetentionBatch+1); err == nil {
+		t.Fatal("oversized batch size must be rejected")
+	}
+	if err := validateRetentionApplyArgs("user_admin", "routine cleanup", 5000); err != nil {
+		t.Fatalf("valid args rejected: %v", err)
+	}
+}
+
+func TestAssemblePlanWithExtrasSumsCandidates(t *testing.T) {
+	plan := assemblePlanWithExtras(
+		"7 days",
+		feedCounts{total: 10, candidates: 2},
+		notifCounts{total: 5, candidates: 3, unread: 1, read: 2},
+		0,
+		[]TablePlan{
+			{Table: "idempotency_records", AgeColumn: "expires_at", Total: 20, Candidates: 7},
+			{Table: "webhook_deliveries", AgeColumn: "coalesce(delivered_at,abandoned_at)", Total: 12, Candidates: 4},
+		},
+	)
+	if plan.WouldDeleteTotal != 16 {
+		t.Fatalf("would_delete_total = %d, want 16", plan.WouldDeleteTotal)
+	}
+	if len(plan.Tables) != 4 {
+		t.Fatalf("tables = %d, want 4", len(plan.Tables))
+	}
+}

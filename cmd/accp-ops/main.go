@@ -25,7 +25,7 @@ func main() {
 }
 func run() error {
 	if len(os.Args) < 2 {
-		return errors.New("usage: accp-ops keygen|backup|verify-backup|restore|check|retention-plan")
+		return errors.New("usage: accp-ops keygen|backup|verify-backup|restore|check|retention-plan|retention-apply")
 	}
 	action := os.Args[1]
 	f := flag.NewFlagSet(action, flag.ContinueOnError)
@@ -41,6 +41,8 @@ func run() error {
 	incident := f.String("incident-at", "", "RFC3339 incident time for measured RPO")
 	isolated := f.Bool("isolated", false, "target is a new isolated database with no runtime access")
 	item := f.String("item", "", "recovery item id")
+	confirm := f.Bool("confirm", false, "explicit operator confirmation for retention-apply")
+	batchSize := f.Int("batch-size", 5000, "rows deleted per batch during retention-apply (1..50000)")
 	if err := f.Parse(os.Args[2:]); err != nil {
 		return err
 	}
@@ -98,6 +100,17 @@ func run() error {
 		enc := json.NewEncoder(os.Stdout)
 		enc.SetIndent("", "  ")
 		return enc.Encode(plan)
+	case "retention-apply":
+		if !*confirm {
+			return errors.New("retention-apply requires --confirm; run retention-plan first to preview")
+		}
+		result, err := recovery.ApplyRetention(ctx, url, *actor, *reason, *batchSize)
+		if err != nil {
+			return err
+		}
+		enc := json.NewEncoder(os.Stdout)
+		enc.SetIndent("", "  ")
+		return enc.Encode(result)
 	case "resolve-recovery":
 		return recovery.Resolve(ctx, url, *item, *actor, *reason)
 	case "finish-recovery":

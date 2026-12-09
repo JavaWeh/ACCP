@@ -990,4 +990,6 @@ export const enUS = {
   "复制 exec 启动命令": "Copy exec command",
   "没有符合该状态的执行授权。": "No execution sessions match this status.",
   已复制到剪贴板: "Copied to clipboard",
+  "待投递 Webhook": "Pending webhooks",
+  "已放弃 Webhook": "Abandoned webhooks",
 } satisfies Record<MessageKey, MessageValue>;

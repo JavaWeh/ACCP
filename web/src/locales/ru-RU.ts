@@ -1013,4 +1013,6 @@ export const ruRU = {
   "复制 exec 启动命令": "Копировать команду exec",
   "没有符合该状态的执行授权。": "Нет сессий с таким статусом.",
   已复制到剪贴板: "Скопировано в буфер обмена",
+  "待投递 Webhook": "Webhook в очереди",
+  "已放弃 Webhook": "Прекращённые Webhook",
 } satisfies Record<MessageKey, MessageValue>;

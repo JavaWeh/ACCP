@@ -140,6 +140,50 @@
           "legendFormat": "{{__name__}}"
         }
       ]
+    },
+    {
+      "id": 7,
+      "type": "timeseries",
+      "title": "Database pool & PGNotify",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "accp"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 24,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "{__name__=~\"accp_database_pool_acquired|accp_database_pool_idle|accp_database_pool_max|accp_pgnotify_connected\"}",
+          "legendFormat": "{{__name__}}"
+        }
+      ]
+    },
+    {
+      "id": 8,
+      "type": "timeseries",
+      "title": "Webhook deliveries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "accp"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 24,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "{__name__=~\"accp_webhooks_pending|accp_webhooks_abandoned\"}",
+          "legendFormat": "{{__name__}}"
+        }
+      ]
     }
   ]
 }

@@ -2,7 +2,10 @@ package recovery
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"fmt"
+	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -11,8 +14,32 @@ import (
 // retentionWindow is governance's event read-back horizon (docs/governance.md:54):
 // events stay readable for 7 days, so rows in the event_feed and notifications
 // projections older than this window are past the read window and physically
-// reapable. This command only reports; it never deletes.
-const retentionWindow = "7 days"
+// reapable. Terminal webhook deliveries (delivered or abandoned) are retained
+// for 30 days before becoming reapable; expired idempotency caches are reapable
+// once expires_at has passed. None of the 17 WORM tables are ever touched.
+const (
+	retentionWindow        = "7 days"
+	webhookRetentionWindow = "30 days"
+	defaultRetentionBatch  = 5000
+	maxRetentionBatch      = 50000
+)
+
+type reapableTableSpec struct {
+	table     string
+	ageColumn string
+	predicate string
+	optional  bool
+}
+
+// reapableTableSpecs is the closed static whitelist of non-WORM tables that
+// retention-plan measures and retention-apply may reap in bounded batches.
+var reapableTableSpecs = []reapableTableSpec{
+	{table: "event_feed", ageColumn: "recorded_at", predicate: "recorded_at < now()-interval '" + retentionWindow + "'"},
+	{table: "notifications", ageColumn: "occurred_at", predicate: "occurred_at < now()-interval '" + retentionWindow + "'"},
+	{table: "idempotency_records", ageColumn: "expires_at", predicate: "expires_at < now()", optional: true},
+	{table: "organization_idempotency", ageColumn: "expires_at", predicate: "expires_at < now()", optional: true},
+	{table: "webhook_deliveries", ageColumn: "coalesce(delivered_at,abandoned_at)", predicate: "coalesce(delivered_at,abandoned_at) < now()-interval '" + webhookRetentionWindow + "'", optional: true},
+}
 
 // ProtectedTable names a table that is intentionally never reaped. Each is made
 // WORM at the database layer by an immutable trigger (and grants.sql withholds
@@ -135,12 +162,42 @@ func planRetention(ctx context.Context, db *pgx.Conn, searchPath string) (*Reten
 		WHERE contype='f' AND confrelid='notifications'::regclass`).Scan(&notifDependents); err != nil {
 		return nil, err
 	}
-	return assemblePlan(retentionWindow, feed, notif, notifDependents), nil
+	extras := []TablePlan{}
+	for _, spec := range reapableTableSpecs {
+		if !spec.optional {
+			continue
+		}
+		var exists bool
+		if err := db.QueryRow(ctx, `SELECT to_regclass($1) IS NOT NULL`, spec.table).Scan(&exists); err != nil {
+			return nil, err
+		}
+		if !exists {
+			continue
+		}
+		var total, candidates int64
+		var oldest *time.Time
+		q := fmt.Sprintf(`SELECT count(*), count(*) FILTER (WHERE %s), min(%s) FROM %s`, spec.predicate, spec.ageColumn, spec.table)
+		if err := db.QueryRow(ctx, q).Scan(&total, &candidates, &oldest); err != nil {
+			return nil, err
+		}
+		extras = append(extras, TablePlan{
+			Table:      spec.table,
+			AgeColumn:  spec.ageColumn,
+			Total:      total,
+			Candidates: candidates,
+			Oldest:     oldest,
+		})
+	}
+	return assemblePlanWithExtras(retentionWindow, feed, notif, notifDependents, extras), nil
 }
 
 // assemblePlan builds the plan from measured counts. It is pure so the summing,
 // unread/read split and guard wording stay unit-testable without a database.
 func assemblePlan(window string, feed feedCounts, notif notifCounts, notifDependents int64) *RetentionPlan {
+	return assemblePlanWithExtras(window, feed, notif, notifDependents, nil)
+}
+
+func assemblePlanWithExtras(window string, feed feedCounts, notif notifCounts, notifDependents int64, extras []TablePlan) *RetentionPlan {
 	unread, read := notif.unread, notif.read
 	tables := []TablePlan{
 		{
@@ -160,6 +217,11 @@ func assemblePlan(window string, feed feedCounts, notif notifCounts, notifDepend
 			Read:       &read,
 		},
 	}
+	totalCandidates := feed.candidates + notif.candidates
+	for _, ex := range extras {
+		tables = append(tables, ex)
+		totalCandidates += ex.Candidates
+	}
 	guards := []Guard{
 		{
 			Name:   "outbox_events_retained",
@@ -176,9 +238,186 @@ func assemblePlan(window string, feed feedCounts, notif notifCounts, notifDepend
 		DryRun:           true,
 		Window:           window,
 		GeneratedAt:      time.Now().UTC(),
-		WouldDeleteTotal: feed.candidates + notif.candidates,
+		WouldDeleteTotal: totalCandidates,
 		Tables:           tables,
 		Guards:           guards,
 		Protected:        protectedTables,
 	}
+}
+
+// TableApplyResult records the rows deleted from one whitelisted non-WORM table.
+type TableApplyResult struct {
+	Table   string `json:"table"`
+	Deleted int64  `json:"deleted"`
+	Batches int    `json:"batches"`
+}
+
+// RetentionApplyResult is the audited output of `accp-ops retention-apply`.
+type RetentionApplyResult struct {
+	DryRun        bool               `json:"dry_run"`
+	OperationID   string             `json:"operation_id"`
+	ActorID       string             `json:"actor_id"`
+	Reason        string             `json:"reason"`
+	Window        string             `json:"window"`
+	WebhookWindow string             `json:"webhook_window"`
+	BatchSize     int                `json:"batch_size"`
+	AppliedAt     time.Time          `json:"applied_at"`
+	DeletedTotal  int64              `json:"deleted_total"`
+	Tables        []TableApplyResult `json:"tables"`
+	Protected     []ProtectedTable   `json:"protected"`
+}
+
+func isProtectedTable(table string) bool {
+	for _, p := range protectedTables {
+		if p.Table == table {
+			return true
+		}
+	}
+	return false
+}
+
+func validateRetentionApplyArgs(actor, reason string, batchSize int) error {
+	if strings.TrimSpace(actor) == "" {
+		return errors.New("accountable admin --actor is required")
+	}
+	reason = strings.TrimSpace(reason)
+	if reason == "" || len(reason) > 2000 {
+		return errors.New("bounded --reason (1..2000 chars) is required")
+	}
+	if batchSize < 1 || batchSize > maxRetentionBatch {
+		return fmt.Errorf("--batch-size must be between 1 and %d", maxRetentionBatch)
+	}
+	for _, spec := range reapableTableSpecs {
+		if isProtectedTable(spec.table) {
+			return fmt.Errorf("refusing to reap protected WORM table %q", spec.table)
+		}
+	}
+	return nil
+}
+
+// ApplyRetention deletes expired rows strictly from whitelisted non-WORM
+// projection and cache tables in bounded CTID batches and records an immutable
+// maintenance_records entry. It requires the local operator/migrator database
+// credential; runtime roles (accp_api, accp_worker) never receive DELETE grants.
+func ApplyRetention(ctx context.Context, url, actor, reason string, batchSize int) (*RetentionApplyResult, error) {
+	if batchSize == 0 {
+		batchSize = defaultRetentionBatch
+	}
+	if err := validateRetentionApplyArgs(actor, reason, batchSize); err != nil {
+		return nil, err
+	}
+	db, err := pgx.Connect(ctx, url)
+	if err != nil {
+		return nil, errors.New("database unavailable")
+	}
+	defer db.Close(ctx)
+	return applyRetention(ctx, db, "accp,public", actor, reason, batchSize)
+}
+
+func applyRetention(ctx context.Context, db *pgx.Conn, searchPath, actor, reason string, batchSize int) (*RetentionApplyResult, error) {
+	if err := validateRetentionApplyArgs(actor, reason, batchSize); err != nil {
+		return nil, err
+	}
+	if _, err := db.Exec(ctx, `SET search_path=`+searchPath); err != nil {
+		return nil, err
+	}
+	var allowed bool
+	if err := db.QueryRow(ctx, `SELECT EXISTS(
+		SELECT 1 FROM human_users h
+		WHERE h.id=$1 AND h.active AND (
+			h.is_org_admin OR EXISTS(
+				SELECT 1 FROM memberships m WHERE m.user_id=h.id AND m.active AND 'ADMIN'=ANY(m.roles)
+			)
+		)
+	)`, actor).Scan(&allowed); err != nil {
+		return nil, err
+	}
+	if !allowed {
+		return nil, errors.New("actor must be an active administrator")
+	}
+	plan, err := planRetention(ctx, db, searchPath)
+	if err != nil {
+		return nil, err
+	}
+	for _, g := range plan.Guards {
+		if g.Name == "notifications_no_dependents" && g.Count != 0 {
+			return nil, fmt.Errorf("refusing retention-apply: notifications has %d foreign-key dependents", g.Count)
+		}
+	}
+
+	started := time.Now().UTC()
+	opID := "retention_" + started.Format("20060102T150405.000000000")
+	results := make([]TableApplyResult, 0, len(reapableTableSpecs))
+	var deletedTotal int64
+
+	for _, spec := range reapableTableSpecs {
+		if isProtectedTable(spec.table) {
+			return nil, fmt.Errorf("refusing to reap protected WORM table %q", spec.table)
+		}
+		if spec.optional {
+			var exists bool
+			if err := db.QueryRow(ctx, `SELECT to_regclass($1) IS NOT NULL`, spec.table).Scan(&exists); err != nil {
+				return nil, err
+			}
+			if !exists {
+				continue
+			}
+		}
+		var tableDeleted int64
+		batches := 0
+		delSQL := fmt.Sprintf(`DELETE FROM %s WHERE ctid IN (SELECT ctid FROM %s WHERE %s LIMIT $1)`, spec.table, spec.table, spec.predicate)
+		for {
+			tx, err := db.Begin(ctx)
+			if err != nil {
+				return nil, err
+			}
+			if _, err = tx.Exec(ctx, `SET LOCAL search_path=`+searchPath); err != nil {
+				_ = tx.Rollback(ctx)
+				return nil, err
+			}
+			tag, err := tx.Exec(ctx, delSQL, batchSize)
+			if err != nil {
+				_ = tx.Rollback(ctx)
+				return nil, err
+			}
+			if err = tx.Commit(ctx); err != nil {
+				return nil, err
+			}
+			n := tag.RowsAffected()
+			if n > 0 {
+				tableDeleted += n
+				batches++
+			}
+			if n < int64(batchSize) {
+				break
+			}
+		}
+		deletedTotal += tableDeleted
+		results = append(results, TableApplyResult{Table: spec.table, Deleted: tableDeleted, Batches: batches})
+	}
+
+	details, _ := json.Marshal(map[string]any{
+		"window":         retentionWindow,
+		"webhook_window": webhookRetentionWindow,
+		"batch_size":     batchSize,
+		"deleted_total":  deletedTotal,
+		"tables":         results,
+	})
+	if _, err = db.Exec(ctx, `INSERT INTO maintenance_records(operation_id,action,actor_id,reason,phase,details) VALUES($1,'retention.apply',$2,$3,'SUCCEEDED',$4)`,
+		opID, actor, strings.TrimSpace(reason), details); err != nil {
+		return nil, err
+	}
+	return &RetentionApplyResult{
+		DryRun:        false,
+		OperationID:   opID,
+		ActorID:       actor,
+		Reason:        strings.TrimSpace(reason),
+		Window:        retentionWindow,
+		WebhookWindow: webhookRetentionWindow,
+		BatchSize:     batchSize,
+		AppliedAt:     time.Now().UTC(),
+		DeletedTotal:  deletedTotal,
+		Tables:        results,
+		Protected:     protectedTables,
+	}, nil
 }
