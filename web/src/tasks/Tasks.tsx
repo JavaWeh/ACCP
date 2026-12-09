@@ -21,6 +21,7 @@ import { columns } from "./constants";
 import { CreateTask } from "./CreateTask";
 import { SavedViews } from "./SavedViews";
 import { BulkTransfer } from "./BulkTransfer";
+import { TaskDagModal } from "./TaskDagModal";
 import { readRoute } from "../routing";
 import {
   DEFAULT_TASK_LIST_QUERY,
@@ -58,6 +59,7 @@ export function Tasks({
   const { translate, label, stamp } = useI18n();
 
   const [creating, setCreating] = useState(false);
+  const [dagOpen, setDagOpen] = useState(false);
   const [query, setQuery] = useState<TaskListQuery>(() => {
     const { query: parsed, normalized } = readQueryFromLocation();
     if (normalized) writeTaskListUrl(parsed, "replace");
@@ -418,6 +420,9 @@ export function Tasks({
               {translate("清除筛选")}
             </Button>
           )}
+          <Button variant="outline" onPress={() => setDagOpen(true)}>
+            {translate("依赖关系图")}
+          </Button>
           {canCreate && (
             <Button variant="primary" onClick={() => setCreating(true)}>
               {translate("＋ 创建任务")}
@@ -744,6 +749,15 @@ export function Tasks({
       <div role="status" aria-live="polite" className="sr-only">
         {announce}
       </div>
+
+      {dagOpen && (
+        <TaskDagModal
+          w={w}
+          loadedTasks={items}
+          close={() => setDagOpen(false)}
+          onOpenTask={onOpenTask}
+        />
+      )}
 
       {creating && (
         <CreateTask

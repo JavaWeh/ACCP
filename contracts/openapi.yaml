@@ -1331,6 +1331,104 @@ paths:
         default:
           $ref: "#/components/responses/Problem"
       x-accp-required-scope: tasks:read
+  /tasks/{id}/dependents:
+    get:
+      operationId: listTaskDependents
+      tags:
+        - Tasks
+      summary: list Task Dependents
+      description: Implemented in M10. Lists downstream task dependencies waiting on this predecessor task, including resolved_artifact_id when satisfied.
+      x-accp-milestone: M10
+      x-accp-actors:
+        - HUMAN
+        - AGENT
+      security:
+        - HumanBearer: []
+        - AgentBearer: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: Predecessor task identifier.
+          schema: *a1
+        - name: cursor
+          in: query
+          schema:
+            type: string
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 50
+      responses:
+        "200":
+          description: Successful operation.
+          content:
+            application/json:
+              schema:
+                $ref: ./schemas/m2.schema.json#/$defs/TaskDependencyPage
+        "400":
+          $ref: "#/components/responses/Problem"
+        "401":
+          $ref: "#/components/responses/Problem"
+        "403":
+          $ref: "#/components/responses/Problem"
+        "404":
+          $ref: "#/components/responses/Problem"
+        default:
+          $ref: "#/components/responses/Problem"
+      x-accp-required-scope: tasks:read
+  /projects/{id}/dependencies:
+    get:
+      operationId: listProjectDependencies
+      tags:
+        - Tasks
+      summary: list Project Task Dependencies
+      description: Implemented in M10. Lists all task dependency edges in a project for read-only DAG visualization, including resolved_artifact_id when satisfied.
+      x-accp-milestone: M10
+      x-accp-actors:
+        - HUMAN
+        - AGENT
+      security:
+        - HumanBearer: []
+        - AgentBearer: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: Project identifier.
+          schema: *a1
+        - name: cursor
+          in: query
+          schema:
+            type: string
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 50
+      responses:
+        "200":
+          description: Successful operation.
+          content:
+            application/json:
+              schema:
+                $ref: ./schemas/m2.schema.json#/$defs/TaskDependencyPage
+        "400":
+          $ref: "#/components/responses/Problem"
+        "401":
+          $ref: "#/components/responses/Problem"
+        "403":
+          $ref: "#/components/responses/Problem"
+        "404":
+          $ref: "#/components/responses/Problem"
+        default:
+          $ref: "#/components/responses/Problem"
+      x-accp-required-scope: tasks:read
   /tasks/{id}/assignments:
     post:
       operationId: assignTask

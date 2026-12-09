@@ -917,4 +917,39 @@ export const enUS = {
   升级原因: "Reason for upgrade",
   说明切换到最新发布版本的原因:
     "Explain why the task inputs are moving to the latest published version",
+  "项目依赖关系图（DAG）": "Project dependency graph (DAG)",
+  "按前置依赖层级只读展示任务衔接关系；点击任务标题可直接打开详情。":
+    "Read-only view of task dependencies by topological layer; click any task title to open its details.",
+  当前项目还没有任务依赖: "No task dependencies yet",
+  "在任务详情页配置前置依赖后，这里会展示完整 DAG 关系。":
+    "Configure prerequisite dependencies on a task detail page to see the full DAG here.",
+  "第 {step} 阶段": "Stage {step}",
+  冻结上下文快照: "Frozen context snapshot",
+  "本次执行领取时绑定的不可变输入快照；后续 Context 发布不会改变此内容。":
+    "Immutable input snapshot pinned when this run was claimed; later context publishes do not alter it.",
+  创建时间: "Created at",
+  "绑定的 Context 版本": "Pinned Context versions",
+  冻结的前置依赖成果: "Frozen prerequisite artifacts",
+  执行快照: "Execution snapshot",
+  查看冻结快照: "Inspect snapshot",
+  父成果链: "Parent artifact lineage",
+  执行目标: "Execution target",
+  "通用队列 ({queue})": "General queue ({queue})",
+  "分配人：{user}": "Assigned by {user}",
+  "尚未分配执行目标；提交执行时默认分配至 general 队列。":
+    "Not assigned yet; submitting defaults to the general queue.",
+  分配执行目标: "Assign execution target",
+  保存分配: "Save assignment",
+  选择执行目标: "Select execution target",
+  "已解析成果：{id}": "Resolved artifact: {id}",
+  移除依赖: "Remove dependency",
+  确认移除: "Confirm removal",
+  移除原因: "Reason for removal",
+  "后续任务（等待本任务）": "Dependent tasks (waiting on this task)",
+  等待本任务完成: "Waiting for this task to complete",
+  查看执行轮次: "Inspect run attempt",
+  "当前正在查看历史执行轮次；最终验收仅针对最新执行。":
+    "Viewing an earlier run attempt; final acceptance applies only to the latest run.",
+  详情与核验: "Details & verification",
+  依赖关系图: "Dependency graph",
 } satisfies Record<MessageKey, MessageValue>;

@@ -492,6 +492,13 @@ export function App() {
                             id={taskID}
                             live={updated}
                             close={() => navigate({ projectID, page: "tasks" })}
+                            onOpenTask={(nextID) =>
+                              navigate({
+                                projectID,
+                                page: "tasks",
+                                taskID: nextID,
+                              })
+                            }
                           />
                         ) : (
                           <Tasks
